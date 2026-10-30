@@ -12,14 +12,6 @@ simba.modules.matrices.elegant module
    :show-inheritance:
    :undoc-members:
 
-simba.modules.matrices.hdf5 module
-----------------------------------
-
-.. automodule:: simba.modules.matrices.hdf5
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 Module contents
 ---------------
 

@@ -2,8 +2,9 @@
 Deprecated-name aliasing for the PEP 8 naming migration.
 
 Every renamed public name in ``simba`` keeps working under its old spelling,
-via a module ``__getattr__`` (:func:`deprecated_aliases`) or, for methods, the
-:class:`DeprecatedMethodAliases` mixin.
+via a module ``__getattr__`` (:func:`deprecated_aliases`), for methods the
+:class:`DeprecatedMethodAliases` mixin, and for keyword arguments
+:func:`deprecated_kwargs`.
 
 Warnings are ``FutureWarning``, not ``DeprecationWarning``, matching the
 convention already used by ``laura`` (a sibling package in this ecosystem) so
@@ -13,10 +14,11 @@ them by default.
 
 from __future__ import annotations
 
+import functools
 import warnings
 from typing import Callable, ClassVar
 
-__all__ = ["deprecated_aliases", "DeprecatedMethodAliases", "SIMBA_RENAMES"]
+__all__ = ["deprecated_aliases", "deprecated_kwargs", "DeprecatedMethodAliases", "SIMBA_RENAMES"]
 
 SIMBA_RENAMES: dict[str, dict[str, str]] = {}
 
@@ -67,6 +69,44 @@ def deprecated_aliases(
             ) from None
 
     return __getattr__
+
+
+def deprecated_kwargs(**aliases: str) -> Callable:
+    """
+    Decorator accepting renamed keyword arguments under their old names::
+
+        @deprecated_kwargs(nEmit="n_emit")
+        def rematch_x_plane(self, beta=None, alpha=None, n_emit=False): ...
+
+    Parameters
+    ----------
+    aliases:
+        Legacy keyword -> current keyword.
+    """
+
+    def decorator(func: Callable) -> Callable:
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            for legacy, current in aliases.items():
+                if legacy not in kwargs:
+                    continue
+                if current in kwargs:
+                    raise TypeError(
+                        f"{func.__qualname__}() got both {legacy!r} and its new name {current!r}"
+                    )
+                warnings.warn(
+                    f"{func.__qualname__}({legacy}=...) was renamed to {current} for "
+                    f"PEP 8 compliance. The old name still works but will be "
+                    f"removed in a future release.",
+                    FutureWarning,
+                    stacklevel=2,
+                )
+                kwargs[current] = kwargs.pop(legacy)
+            return func(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 class DeprecatedMethodAliases:

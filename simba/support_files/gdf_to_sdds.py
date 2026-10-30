@@ -1,8 +1,7 @@
 import sys, os
 
 sys.path.append(os.path.realpath(os.path.dirname(__file__) + "/../"))
-import numpy as np
-from modules import Beams as rbf
+from modules import beams as rbf
 import argparse
 
 parser = argparse.ArgumentParser(description="Convert SDDS file to SimFrame HDF5.")
@@ -15,7 +14,7 @@ class ConvertGdfToSdds:
         super().__init__()
         self.global_parameters = {}
         self.global_parameters["master_subdir"] = directory
-        self.Beam = self.global_parameters["beam"] = rbf.Beam()
+        self.beam = self.global_parameters["beam"] = rbf.Beam()
 
     def gdf_to_sdds(self, filename, middle=0, end=0):
         self.output_filename = filename
@@ -23,9 +22,9 @@ class ConvertGdfToSdds:
         self.beam.read_gdf_beam_file(
             self.global_parameters["master_subdir"] + "/" + beamfilename
         )
-        SDDSfilename = self.output_filename.replace(".gdf", ".sdds").strip('"')
+        sdds_filename = self.output_filename.replace(".gdf", ".sdds").strip('"')
         self.beam.write_sdds_beam_file(
-            self.global_parameters["master_subdir"] + "/" + SDDSfilename
+            self.global_parameters["master_subdir"] + "/" + sdds_filename
         )
 
 

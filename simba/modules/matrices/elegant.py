@@ -1,8 +1,6 @@
 import os
+from simba._compat import deprecated_kwargs
 from ..sdds_file import SDDSFile
-import numpy as np
-from .. import constants
-from ..units import UnitValue
 
 
 def read_elegant_matrix_files(self, filename, reset=True):
@@ -12,23 +10,24 @@ def read_elegant_matrix_files(self, filename, reset=True):
     elif os.path.isfile(filename):
         pre, ext = os.path.splitext(filename)
         self.sddsindex += 1
-        elegantObject = SDDSFile(index=(self.sddsindex))
-        elegantObject.read_file(pre + ".flr")
-        elegantObject.read_file(pre + ".mat")
-        elegantData = elegantObject.columns()
-        update_arrays(self, elegantData, reset=reset)
-        elegantData = elegantObject.parameters()
-        update_arrays(self, elegantData, reset=reset)
+        elegant_object = SDDSFile(index=(self.sddsindex))
+        elegant_object.read_file(pre + ".flr")
+        elegant_object.read_file(pre + ".mat")
+        elegant_data = elegant_object.columns()
+        update_arrays(self, elegant_data, reset=reset)
+        elegant_data = elegant_object.parameters()
+        update_arrays(self, elegant_data, reset=reset)
 
 
-def update_arrays(self, elegantData, reset=True):
+@deprecated_kwargs(elegantData="elegant_data")
+def update_arrays(self, elegant_data, reset=True):
     if reset:
-        [delattr(self, k) for k in elegantData.keys() if hasattr(self, k)]
+        [delattr(self, k) for k in elegant_data if hasattr(self, k)]
     [
         (
             self.append(k, v.data)
             if hasattr(self, k)
             else self.initialize_array(k, v.data, units=v.unit)
         )
-        for k, v in elegantData.items()
-    ]  # if not k == 's'
+        for k, v in elegant_data.items()
+    ]

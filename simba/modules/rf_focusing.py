@@ -1,7 +1,7 @@
 """
 Shared RF-cavity transverse focusing matrices, used by both the MAD-X and
-Ocelot backends (:mod:`~simba.Codes.MADX.MADX`,
-:mod:`~simba.Codes.Ocelot.Ocelot`).
+Ocelot backends (:mod:`~simba.codes.madx.madx`,
+:mod:`~simba.codes.ocelot.ocelot`).
 """
 
 import numpy as np
@@ -89,7 +89,7 @@ def tw1_focusing_matrix(
         following) momentum normalisation used internally to a *fixed*
         reference-momentum canonical convention -- required by MAD-X, whose
         ``MATRIX``/track coordinates are normalised to a single reference
-        momentum per segment (see :meth:`~simba.Codes.MADX.MADX.madxLattice.rs_matrix_cavity`).
+        momentum per segment (see :meth:`~simba.codes.madx.madx.MadxLattice.rs_matrix_cavity`).
         Ocelot re-normalises its canonical momentum locally at every
         element instead, so its caller should pass False.
     end1_focus: bool

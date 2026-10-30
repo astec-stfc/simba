@@ -1,34 +1,19 @@
 simba package
 =============
 
-Subpackages
------------
-
-.. toctree::
-   :maxdepth: 4
-
-   simba.codes
-   simba.modules
-   simba.support_files
+:mod:`simba.framework`, :mod:`simba.framework_objects` and
+:mod:`simba.framework_elements` have pages of their own; what follows is the rest
+of the package.
 
 Submodules
 ----------
 
-simba.framework module
-----------------------
+simba.exceptions module
+-----------------------
 
-.. automodule:: simba.framework
+.. automodule:: simba.exceptions
    :members:
    :show-inheritance:
-   :undoc-members:
-
-simba.framework\_elements module
---------------------------------
-
-.. automodule:: simba.framework_elements
-   :members:
-   :show-inheritance:
-   :undoc-members:
 
 simba.framework\_helper\_functions module
 -----------------------------------------
@@ -38,26 +23,18 @@ simba.framework\_helper\_functions module
    :show-inheritance:
    :undoc-members:
 
-simba.framework\_lattices module
---------------------------------
-
-.. automodule:: simba.framework_lattices
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.framework\_objects module
--------------------------------
-
-.. automodule:: simba.framework_objects
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 simba.framework\_settings module
 --------------------------------
 
 .. automodule:: simba.framework_settings
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+simba.framework\_lattices module
+--------------------------------
+
+.. automodule:: simba.framework_lattices
    :members:
    :show-inheritance:
    :undoc-members:

@@ -1,17 +1,18 @@
 import os
 import easygdf
 import numpy as np
+from simba._compat import deprecated_kwargs
 from ..gdf_beam import GdfBeam
 from .. import constants
 from ..units import UnitValue
-from warnings import warn
 
 
+@deprecated_kwargs(normaliseX="normalise_x", normaliseZ="normalise_z")
 def write_gdf_beam_file(
     self,
     filename: str = None,
-    normaliseX: bool = False,
-    normaliseZ: bool = False,
+    normalise_x: bool = False,
+    normalise_z: bool = False,
     cathode: bool = False,
     charge: float | None = None,
     mass: float | None = None,
@@ -19,7 +20,7 @@ def write_gdf_beam_file(
 ):
     if filename is None:
         fn = os.path.splitext(self.filename)
-        filename = fn[0].strip(".ocelot").strip(".openpmd") + ".gdf"
+        filename = fn[0].removesuffix(".ocelot").removesuffix(".openpmd") + ".gdf"
     q = self._beam.particle_charge
     m = self._beam.particle_mass
 
@@ -34,19 +35,19 @@ def write_gdf_beam_file(
         )
     x = (
         self.x
-        if not normaliseX
+        if not normalise_x
         else (
-            (self.x - normaliseX)
-            if isinstance(normaliseX, (int, float))
+            (self.x - normalise_x)
+            if isinstance(normalise_x, (int, float))
             else (self.x - np.mean(self.x))
         )
     )
     z = (
         self.z + zoffset
-        if not normaliseZ
+        if not normalise_z
         else (
-            (self.z - normaliseZ)
-            if isinstance(normaliseZ, (int, float))
+            (self.z - normalise_z)
+            if isinstance(normalise_z, (int, float))
             else (self.z - np.mean(self.z))
         )
     )
@@ -73,12 +74,13 @@ def read_gdf_beam_file_object(file):
 
     Parameters
     ----------
-    file: str or gdf_beam
-        Path to a GPT ``.gdf`` file, or an existing :class:`~GdfBeam`.
+    file: str or GdfBeam
+        Path to a GPT ``.gdf`` file, or an existing
+        :class:`~simba.modules.gdf_beam.GdfBeam`.
 
     Returns
     -------
-    gdf_beam
+    GdfBeam
         The opened beam file.
     """
     if isinstance(file, str):
@@ -86,13 +88,7 @@ def read_gdf_beam_file_object(file):
     elif isinstance(file, GdfBeam):
         gdfbeam = file
     else:
-        raise Exception("file is not str or gdf_beam object!")
-    return gdfbeam
-
-
-def read_gdf_beam_file_info(self, file):
-    self.reset_dicts()
-    gdfbeam = GdfBeam(self, file)
+        raise Exception("file is not str or GdfBeam object!")
     return gdfbeam
 
 
@@ -111,7 +107,7 @@ def read_gdf_beam_file(
     elif gdfbeam is None and filename is None:
         return None
 
-    if position is not None:  # and (time is not None or block is not None):
+    if position is not None:
         self.longitudinal_reference = "t"
         gdfbeamdata = gdfbeam.get_position(position)
         if gdfbeamdata is not None:
@@ -224,7 +220,7 @@ def read_gdf_beam_file(
             units="m",
         )
     else:
-        if hasattr(gdfbeamdata, "z"):  # and self.longitudinal_reference == "z":
+        if hasattr(gdfbeamdata, "z"):
             self._beam.z = UnitValue(gdfbeamdata.z, units="m")
             if hasattr(gdfbeamdata, "Bz"):
                 bz = gdfbeamdata.Bz

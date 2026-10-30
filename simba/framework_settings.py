@@ -1,6 +1,5 @@
 from simba._compat import DeprecatedMethodAliases
 import os
-import sys
 import yaml
 from munch import Munch, unmunchify
 
@@ -25,19 +24,22 @@ class FrameworkSettings(DeprecatedMethodAliases, Munch):
         "loadSettings": "load_settings",
     }
 
-    isthistheissue = {"global", "generator", "files", "groups", "elements", "layout", "section", "element_list"}
+    isthistheissue = {"global", "generator", "files", "groups", "elements", "changes", "layout", "section", "element_list", "functional_definitions", "resolve_functional"}
 
     def __init__(self, filename=None, new=False):
         super().__init__()
         self.settings_filename = filename
         for k in self.isthistheissue:
-            self[k] = dict()
+            self[k] = {}
+        # resolve_functional is a boolean flag (present functional attributes as
+        # resolved numbers), not a mapping; default it to False.
+        self["resolve_functional"] = False
         if filename and os.path.exists(filename) and not new:
             self.load_settings(filename)
 
     def load_settings(self, filename):
         self.settings_filename = filename
-        with open(filename, "r") as stream:
+        with open(filename) as stream:
             settings = yaml.safe_load(stream)
         for k, v in settings.items():
             if k in self.isthistheissue:

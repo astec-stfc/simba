@@ -1,4 +1,5 @@
 import os
+from simba._compat import deprecated_kwargs
 from ..sdds_file import SDDSFile
 import numpy as np
 from .. import constants
@@ -9,170 +10,132 @@ def read_elegant_floor_file(
 ):
     if reset:
         self.reset_dicts()
-    elegantObject = SDDSFile(index=(self.sddsindex))
-    elegantObject.read_file(filename)
-    elegantData = elegantObject.data
+    elegant_object = SDDSFile(index=(self.sddsindex))
+    elegant_object.read_file(filename)
+    elegant_data = elegant_object.data
     setattr(
         self,
         "x",
-        [np.round(x + offset[0], decimals=6) for x in elegantData["X"]],
+        [np.round(x + offset[0], decimals=6) for x in elegant_data["X"]],
         units="m",
     )
     setattr(
         self,
         "y",
-        [np.round(y + offset[1], decimals=6) for y in elegantData["Y"]],
+        [np.round(y + offset[1], decimals=6) for y in elegant_data["Y"]],
         units="m",
     )
     setattr(
         self,
         "z",
-        [np.round(z + offset[2], decimals=6) for z in elegantData["Z"]],
+        [np.round(z + offset[2], decimals=6) for z in elegant_data["Z"]],
         units="m",
     )
     setattr(
         self,
         "theta",
-        [np.round(theta + rotation[0], decimals=6) for theta in elegantData["theta"]],
+        [np.round(theta + rotation[0], decimals=6) for theta in elegant_data["theta"]],
         units="radians",
     )
     setattr(
         self,
         "phi",
-        [np.round(phi + rotation[1], decimals=6) for phi in elegantData["phi"]],
+        [np.round(phi + rotation[1], decimals=6) for phi in elegant_data["phi"]],
         units="radians",
     )
     setattr(
         self,
         "psi",
-        [np.round(psi + rotation[2], decimals=6) for psi in elegantData["psi"]],
+        [np.round(psi + rotation[2], decimals=6) for psi in elegant_data["psi"]],
         units="radians",
     )
     xyz = list(zip(self.x, self.y, self.z))
     thetaphipsi = list(zip(self.phi, self.psi, self.theta))
-    return list(zip(elegantData["ElementName"], xyz[-1:] + xyz[:-1], xyz, thetaphipsi))[
+    return list(zip(elegant_data["ElementName"], xyz[-1:] + xyz[:-1], xyz, thetaphipsi))[
         1:
     ]
 
 
-def read_elegant_twiss_files(self, filename, startS=0, reset=True):
+@deprecated_kwargs(startS="start_s")
+def read_elegant_twiss_files(self, filename, start_s=0, reset=True):
     if reset:
         self.reset_dicts()
     if isinstance(filename, (list, tuple)):
         for f in filename:
-            # print('reading new file', f)
             read_elegant_twiss_files(self, f, reset=False)
     elif os.path.isfile(filename):
         pre, ext = os.path.splitext(filename)
         lattice_name = os.path.basename(pre)
         self.sddsindex += 1
-        elegantObject = SDDSFile(index=(self.sddsindex))
-        elegantObject.read_file(pre + ".flr")
-        elegantObject.read_file(pre + ".sig")
-        elegantObject.read_file(pre + ".twi")
-        elegantObject.read_file(pre + ".cen")
-        elegantData = elegantObject.data
-        for k in elegantData:
+        elegant_object = SDDSFile(index=(self.sddsindex))
+        elegant_object.read_file(pre + ".flr")
+        elegant_object.read_file(pre + ".sig")
+        elegant_object.read_file(pre + ".twi")
+        elegant_object.read_file(pre + ".cen")
+        elegant_data = elegant_object.data
+        for k in elegant_data:
             # handling for multiple elegant runs per file (e.g. error simulations)
             # by default extract only the first run (in ELEGANT this is the fiducial)
-            if isinstance(elegantData[k], np.ndarray) and (elegantData[k].ndim > 1):
-                elegantData[k] = elegantData[k][0]
+            if isinstance(elegant_data[k], np.ndarray) and (elegant_data[k].ndim > 1):
+                elegant_data[k] = elegant_data[k][0]
             else:
-                elegantData[k] = np.array(elegantData[k])
-        z = elegantData["Z"]
-        # z += self.z.val[-1] if len(self.z.val) > 0 else 0
-        self.z.val = np.append(self.z.val, z)
-        self.s.val = np.append(self.s.val, elegantData["s"])
-        cp = elegantData["pCentral0"] * self.E0
-        # self.append('cp', cp)
+                elegant_data[k] = np.array(elegant_data[k])
+        z = elegant_data["Z"]
+        cp = elegant_data["pCentral0"] * self.E0
         ke = np.array(
-            (np.sqrt(self.E0**2 + cp**2) - self.E0**2) / constants.elementary_charge
+            (np.sqrt(self.E0**2 + cp**2) - self.E0) / constants.elementary_charge
         )
-        self.kinetic_energy.val = np.append(self.kinetic_energy.val, ke)
         gamma = 1 + ke / self.E0_eV
         cp = ke / np.sqrt((gamma - 1) / (gamma + 1))
-        self.cp.val = np.append(self.cp.val, cp)
-        self.gamma.val = np.append(self.gamma.val, gamma)
-        self.p.val = np.append(self.p.val, cp * self.q_over_c)
-        self.enx.val = np.append(self.enx.val, elegantData["enx"])
-        self.ex.val = np.append(self.ex.val, elegantData["ex"])
-        self.eny.val = np.append(self.eny.val, elegantData["eny"])
-        self.ey.val = np.append(self.ey.val, elegantData["ey"])
-        self.beta_x.val = np.append(self.beta_x.val, elegantData["betax"])
-        self.alpha_x.val = np.append(self.alpha_x.val, elegantData["alphax"])
-        self.beta_y.val = np.append(self.beta_y.val, elegantData["betay"])
-        self.alpha_y.val = np.append(self.alpha_y.val, elegantData["alphay"])
-        self.sigma_x.val = np.append(self.sigma_x.val, elegantData["Sx"])
-        self.sigma_y.val = np.append(self.sigma_y.val, elegantData["Sy"])
-        self.sigma_xp.val = np.append(self.sigma_xp.val, elegantData["Sxp"])
-        self.sigma_yp.val = np.append(self.sigma_yp.val, elegantData["Syp"])
-        self.sigma_t.val = np.append(self.sigma_t.val, elegantData["St"])
-        self.mean_x.val = np.append(self.mean_x.val, elegantData["Cx"])
-        self.mean_y.val = np.append(self.mean_y.val, elegantData["Cy"])
-        self.eta_x.val = np.append(self.eta_x.val, elegantData["etax"])
-        self.eta_xp.val = np.append(self.eta_xp.val, elegantData["etaxp"])
-        self.eta_y.val = np.append(self.eta_y.val, elegantData["etay"])
-        self.eta_yp.val = np.append(self.eta_yp.val, elegantData["etayp"])
-        self.sigma_p.val = np.append(self.sigma_p.val, elegantData["Sdelta"])
-        self.beta_x_beam.val = np.append(self.beta_x_beam.val, elegantData["betaxBeam"])
-        self.beta_y_beam.val = np.append(self.beta_y_beam.val, elegantData["betayBeam"])
-        self.alpha_x_beam.val = np.append(
-            self.alpha_x_beam.val, elegantData["alphaxBeam"]
-        )
-        self.alpha_y_beam.val = np.append(
-            self.alpha_y_beam.val, elegantData["alphayBeam"]
-        )
-        self.ecnx.val = np.append(self.ecnx.val, elegantData["ecnx"])
-        self.ecny.val = np.append(self.ecny.val, elegantData["ecny"])
-        self.enz.val = np.append(self.enz.val, np.zeros(len(elegantData["Z"])))
-        self.ez.val = np.append(self.ez.val, np.zeros(len(elegantData["Z"])))
-
-        self.gamma_x.val = np.append(
-            self.gamma_x.val, (1 + elegantData["alphax"] ** 2) / elegantData["betax"]
-        )
-        self.gamma_y.val = np.append(
-            self.gamma_y.val, (1 + elegantData["alphay"] ** 2) / elegantData["betay"]
-        )
-        self.beta_z.val = np.append(self.beta_z.val, np.zeros(len(elegantData["Z"])))
-        self.gamma_z.val = np.append(self.gamma_z.val, np.zeros(len(elegantData["Z"])))
-        self.alpha_z.val = np.append(self.alpha_z.val, np.zeros(len(elegantData["Z"])))
-
         beta = np.sqrt(1 - (gamma**-2))
-        # print 'len(z) = ', len(z), '  len(beta) = ', len(beta)
-        self.t.val = np.append(self.t.val, z / (beta * constants.speed_of_light))
-        self.sigma_z.val = np.append(
-            self.sigma_z.val, elegantData["St"] * (beta * constants.speed_of_light)
-        )
-        # self.append('sigma_cp', elegantData['Sdelta'] * cp )
-        self.sigma_cp.val = np.append(
-            self.sigma_cp.val, elegantData["Sdelta"] * cp
-        )
-        self.mean_cp.val = np.append(
-            self.mean_cp.val, cp * (1 + elegantData["Cdelta"])
-        )
-        # print('elegant = ', (elegantData['Sdelta'] * cp / constants.elementary_charge)[-1)
-
-        self.mux.val = np.append(self.mux.val, elegantData["psix"] / (2 * constants.pi))
-        self.muy.val = np.append(self.muy.val, elegantData["psiy"] / (2 * constants.pi))
-
-        self.element_name.val = np.append(
-            self.element_name.val, elegantData["ElementName"]
-        )
-        self.lattice_name.val = np.append(
-            self.lattice_name.val,
-            np.full(len(elegantData["ElementName"]), lattice_name),
-        )
-        # ## BEAM parameters
-
-        self.eta_x_beam.val = np.append(
-            self.eta_x_beam.val, elegantData["s16"] / (elegantData["s6"] ** 2)
-        )
-        self.eta_xp_beam.val = np.append(
-            self.eta_xp_beam.val, elegantData["s26"] / (elegantData["s6"] ** 2)
-        )
-        self.eta_y_beam.val = np.append(
-            self.eta_y_beam.val, elegantData["s36"] / (elegantData["s6"] ** 2)
-        )
-        self.eta_yp_beam.val = np.append(
-            self.eta_yp_beam.val, elegantData["s46"] / (elegantData["s6"] ** 2)
+        self.append_columns(
+            len(z),
+            z=z,
+            s=elegant_data["s"],
+            kinetic_energy=ke,
+            cp=cp,
+            gamma=gamma,
+            p=cp * self.q_over_c,
+            enx=elegant_data["enx"],
+            ex=elegant_data["ex"],
+            eny=elegant_data["eny"],
+            ey=elegant_data["ey"],
+            beta_x=elegant_data["betax"],
+            alpha_x=elegant_data["alphax"],
+            beta_y=elegant_data["betay"],
+            alpha_y=elegant_data["alphay"],
+            sigma_x=elegant_data["Sx"],
+            sigma_y=elegant_data["Sy"],
+            sigma_xp=elegant_data["Sxp"],
+            sigma_yp=elegant_data["Syp"],
+            sigma_t=elegant_data["St"],
+            mean_x=elegant_data["Cx"],
+            mean_y=elegant_data["Cy"],
+            eta_x=elegant_data["etax"],
+            eta_xp=elegant_data["etaxp"],
+            eta_y=elegant_data["etay"],
+            eta_yp=elegant_data["etayp"],
+            sigma_p=elegant_data["Sdelta"],
+            beta_x_beam=elegant_data["betaxBeam"],
+            beta_y_beam=elegant_data["betayBeam"],
+            alpha_x_beam=elegant_data["alphaxBeam"],
+            alpha_y_beam=elegant_data["alphayBeam"],
+            ecnx=elegant_data["ecnx"],
+            ecny=elegant_data["ecny"],
+            gamma_x=(1 + elegant_data["alphax"] ** 2) / elegant_data["betax"],
+            gamma_y=(1 + elegant_data["alphay"] ** 2) / elegant_data["betay"],
+            enz=0.0, ez=0.0, beta_z=0.0, gamma_z=0.0, alpha_z=0.0,
+            t=z / (beta * constants.speed_of_light),
+            sigma_z=elegant_data["St"] * (beta * constants.speed_of_light),
+            sigma_cp=elegant_data["Sdelta"] * cp,
+            mean_cp=cp * (1 + elegant_data["Cdelta"]),
+            mux=elegant_data["psix"] / (2 * constants.pi),
+            muy=elegant_data["psiy"] / (2 * constants.pi),
+            element_name=elegant_data["ElementName"],
+            lattice_name=lattice_name,
+            # ## BEAM parameters
+            eta_x_beam=elegant_data["s16"] / (elegant_data["s6"] ** 2),
+            eta_xp_beam=elegant_data["s26"] / (elegant_data["s6"] ** 2),
+            eta_y_beam=elegant_data["s36"] / (elegant_data["s6"] ** 2),
+            eta_yp_beam=elegant_data["s46"] / (elegant_data["s6"] ** 2),
         )

@@ -88,7 +88,7 @@ class MVE(DeprecatedMethodAliases):
             return ConvexHull(beam, qhull_options="QJ").volume
 
     def mve_emittance(self, x, xp, p=None):
-        (center, radii, rotation, hullP) = get_min_vol_ellipse(list(zip(x, xp)), 0.01)
+        (center, radii, rotation, hull_p) = get_min_vol_ellipse(list(zip(x, xp)), 0.01)
         emittance = radii[0] * radii[1]
         if p is None:
             return UnitValue(emittance, "m-rad")
@@ -142,15 +142,15 @@ class MVE(DeprecatedMethodAliases):
     def mveslice_analysis(self):
         self.slice = {}
         self.bin_time()
-        peakIPosition = self.beam.slice.slice_max_peak_current_slice
+        peak_i_position = self.beam.slice.slice_max_peak_current_slice
         return (
-            self.beam.slice.slice_peak_current[peakIPosition],
+            self.beam.slice.slice_peak_current[peak_i_position],
             np.std(self.beam.slice.slice_peak_current),
-            self.beam.slice.slice_relative_momentum_spread[peakIPosition],
-            self.beam.slice.slice_normalized_mve_horizontal_emittance[peakIPosition],
-            self.beam.slice.slice_normalized_mve_vertical_emittance[peakIPosition],
-            self.beam.slice.slice_momentum[peakIPosition],
-            self.beam.slice.slice_density[peakIPosition],
+            self.beam.slice.slice_relative_momentum_spread[peak_i_position],
+            self.beam.slice.slice_normalized_mve_horizontal_emittance[peak_i_position],
+            self.beam.slice.slice_normalized_mve_vertical_emittance[peak_i_position],
+            self.beam.slice.slice_momentum[peak_i_position],
+            self.beam.slice.slice_density[peak_i_position],
         )
 
     @property

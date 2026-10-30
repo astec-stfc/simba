@@ -1,6 +1,6 @@
 """
 Sanity checks for the Ocelot travelling-wave focusing bodge
-(simba.Codes.Ocelot.Ocelot._sw_focusing_matrix / add_tw1_focusing).
+(simba.codes.ocelot.ocelot._sw_focusing_matrix / add_tw1_focusing).
 
 Plain asserts, no framework: run directly with `python tests/test_ocelot_tw1.py`.
 """

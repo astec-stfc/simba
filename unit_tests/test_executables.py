@@ -11,18 +11,18 @@ def test_docker_runtime_resolves_full_command(tmp_path):
     assert "/simcodes/Astra-serial/Astra" in ex.astra
     assert "/simcodes/elegant/bin/Linux-x86_64/elegant" in ex.elegant
     assert "/simcodes/CSRTrack-serial/csrtrack_1.204_Linux_x86_64_serial" in ex.csrtrack
-    assert "/simcodes/OPAL-install/bin/opal" in ex.opalExecutable.Executable
-    assert "/simcodes/Genesis/genesis4" in ex.genesisExecutable.Executable
+    assert "/simcodes/OPAL-install/bin/opal" in ex.opalExecutable.executable
+    assert "/simcodes/Genesis/genesis4" in ex.genesisExecutable.executable
     assert ex.astra[-1] == ex.settings["docker"]["image"]
     # runs as the host user, not root, so output files stay writable on the host -
     # but POSIX uid:gid has no Windows equivalent, so `--user` is dropped there
     if hasattr(os, "getuid"):
         expected_user = f"{os.getuid()}:{os.getgid()}"
         assert expected_user in ex.astra
-        assert expected_user in ex.genesisExecutable.Executable
+        assert expected_user in ex.genesisExecutable.executable
     else:
         assert "--user" not in ex.astra
-        assert "--user" not in ex.genesisExecutable.Executable
+        assert "--user" not in ex.genesisExecutable.executable
 
 
 @patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
@@ -30,19 +30,14 @@ def test_apptainer_runtime_resolves_full_command(tmp_path):
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "apptainer"})
     assert ex.astra[0] == "apptainer"
     assert ex.astra[-1] == "/simcodes/Astra-serial/Astra"
-    assert ex.opalExecutable.Executable[-1] == "/simcodes/OPAL-install/bin/opal"
-    assert ex.genesisExecutable.Executable[-1] == "/simcodes/Genesis/genesis4"
+    assert ex.opalExecutable.executable[-1] == "/simcodes/OPAL-install/bin/opal"
+    assert ex.genesisExecutable.executable[-1] == "/simcodes/Genesis/genesis4"
 
 
 @patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
 @patch("simba.codes.executables.os.name", "nt")
 def test_linux_only_codes_raise_on_windows(tmp_path):
     ex = Executables({"simcodes_location": str(tmp_path)})
-    # codes with a real Windows build still resolve, to a file that actually exists -
-    # not hardcoded to whichever subpath `Executables.yaml`'s `nt:` section uses today.
-    # `os.name` is patched process-wide above (it's the same `os` module everywhere),
-    # so pathlib.Path would try to build a WindowsPath on this (possibly POSIX) host
-    # and fail - stick to plain os.path/open, which don't care about `os.name`.
     elegant_path = ex["elegant"][0]
     os.makedirs(os.path.dirname(elegant_path), exist_ok=True)
     open(elegant_path, "w").close()
@@ -83,6 +78,7 @@ class _StubExecutables(dict):
 def _run_elegant_on_windows(tmp_path, simcodes_location):
     """Drive elegantLattice.run's `nt` branch against a stub, capturing the command."""
     from types import SimpleNamespace
+    from simba import framework_objects
     from simba.codes.elegant import elegant
 
     captured = []
@@ -96,8 +92,16 @@ def _run_elegant_on_windows(tmp_path, simcodes_location):
             "master_subdir": str(tmp_path),
         },
     )
+    stub.run_command = lambda *args, **kwargs: framework_objects.FrameworkLattice.run_command(
+        stub, *args, **kwargs
+    )
+
+    def fake_call(cmd, **kwargs):
+        captured.append(cmd)
+        return 0
+
     with patch.object(elegant.os, "name", "nt"), patch.object(
-        elegant.subprocess, "call", lambda cmd, **kw: captured.append(cmd)
+        framework_objects.subprocess, "call", fake_call
     ):
         elegant.ElegantLattice.run(stub)
     return captured[0]
@@ -116,3 +120,23 @@ def test_pelegant_windows_with_simcodes_location(tmp_path):
     assert command[1:3] == ["-env", "RPN_DEFNS"]
     assert command[3].endswith("\\Elegant\\defns.rpn")
     assert command[-1] == "test.ele"
+
+
+def test_a_code_that_fails_says_so(tmp_path):
+    """A code that gives up used to look like a successful run, and the failure only
+    surfaced much later as a parse error on output that was never written."""
+    from types import SimpleNamespace
+    from simba import framework_objects
+
+    stub = SimpleNamespace(code="elegant", objectname="Linac")
+    logfile = str(tmp_path / "Linac.log")
+
+    def fake_call(cmd, stdout=None, **kwargs):
+        stdout.write("error: No charge defined for LSC.\n")
+        return 1
+
+    with (
+        patch.object(framework_objects.subprocess, "call", fake_call),
+        pytest.raises(RuntimeError, match="No charge defined for LSC"),
+    ):
+        framework_objects.FrameworkLattice.run_command(stub, ["elegant"], logfile)

@@ -60,6 +60,14 @@ simba.modules.beams.mad8 module
    :show-inheritance:
    :undoc-members:
 
+simba.modules.beams.madx module
+-------------------------------
+
+.. automodule:: simba.modules.beams.madx
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 simba.modules.beams.ocelot module
 ---------------------------------
 
@@ -96,14 +104,6 @@ simba.modules.beams.sdds module
 -------------------------------
 
 .. automodule:: simba.modules.beams.sdds
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.beams.vsim module
--------------------------------
-
-.. automodule:: simba.modules.beams.vsim
    :members:
    :show-inheritance:
    :undoc-members:

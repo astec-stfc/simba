@@ -1,25 +1,28 @@
 import numpy as np
 import scipy.spatial
 from numpy import linalg
+from simba._compat import deprecated_kwargs
 
 
 def get_min_vol_ellipse(P=None, tolerance=0.01):
-    """Find the minimum volume ellipsoid which holds all the points
+    """
+    Minimum volume ellipsoid enclosing all the points (Khachiyan algorithm).
 
-    Based on work by `Nima Moshtagh`_
-
-    Here, P is a numpy array of N dimensional points like this:
-    P = [[x,y,z,...], <-- one point per line
-         [x,y,z,...],
-         [x,y,z,...]]
+    Based on work by `Nima Moshtagh`_.
 
     .. _Nima Moshtagh: http://www.mathworks.com/matlabcentral/fileexchange/9542
+
+    Parameters
+    ----------
+    P: array_like
+        N-dimensional points, one per row
+    tolerance: float
+        Convergence tolerance
 
     Returns
     -------
     tuple
-        (center, radii, rotation)
-
+        (center, radii, rotation, hull points)
     """
 
     hull = scipy.spatial.ConvexHull(P).vertices
@@ -74,8 +77,9 @@ def get_ellipsoid_volume(radii):
     return 4.0 / 3.0 * np.pi * radii[0] * radii[1] * radii[2]
 
 
+@deprecated_kwargs(plotAxes="plot_axes", cageColor="cage_color", cageAlpha="cage_alpha")
 def plot_ellipsoid(
-    center, radii, rotation, ax=None, plotAxes=False, cageColor="b", cageAlpha=0.2
+    center, radii, rotation, ax=None, plot_axes=False, cage_color="b", cage_alpha=0.2
 ):
     """Plot an ellipsoid"""
     make_ax = ax == None
@@ -97,7 +101,7 @@ def plot_ellipsoid(
                 np.dot([x[i, j], y[i, j], z[i, j]], rotation) + center
             )
 
-    if plotAxes:
+    if plot_axes:
         # make some purdy axes
         axes = np.array(
             [[radii[0], 0.0, 0.0], [0.0, radii[1], 0.0], [0.0, 0.0, radii[2]]]
@@ -111,10 +115,10 @@ def plot_ellipsoid(
             X3 = np.linspace(-p[0], p[0], 100) + center[0]
             Y3 = np.linspace(-p[1], p[1], 100) + center[1]
             Z3 = np.linspace(-p[2], p[2], 100) + center[2]
-            ax.plot(X3, Y3, Z3, color=cageColor)
+            ax.plot(X3, Y3, Z3, color=cage_color)
 
     # plot ellipsoid
-    ax.plot_wireframe(x, y, z, rstride=4, cstride=4, color=cageColor, alpha=cageAlpha)
+    ax.plot_wireframe(x, y, z, rstride=4, cstride=4, color=cage_color, alpha=cage_alpha)
 
     if make_ax:
         plt.show()
@@ -165,22 +169,18 @@ if __name__ == "__main__":
     part = partial(scipy.spatial.ConvexHull, P)
     print((timeit.timeit(part, number=10)))
 
-    q = P  # np.array(remove_Hull(P, gaussian_fraction(1, len(P))))
+    q = P
     (center, radii, rotation, hull_p) = ET.get_min_vol_ellipse(q, 0.001)
 
     cov = np.cov(np.transpose(P))
     rmsemit = np.sqrt(np.linalg.det(cov))
     w, v = np.linalg.eig(cov)
 
-    # print ('emittance = ', radii[0] * radii[1])
-    # print ('rms emittance = ', rmsemit)
     fig = plt.figure()
     ax = fig.add_subplot(111)
 
     ax.add_artist(ellipse(center, radii, rotation, color="b"))
     ax.add_artist(ellipse([0, 0], np.sqrt(w), np.transpose(v), color="r"))
-
-    # e.set_clip_box(ax.bbox)
 
     # plot points
     P = np.array(P)

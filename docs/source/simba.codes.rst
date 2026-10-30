@@ -8,12 +8,14 @@ Subpackages
    :maxdepth: 4
 
    simba.codes.astra
+   simba.codes.bmad
    simba.codes.cheetah
    simba.codes.csrtrack
    simba.codes.elegant
    simba.codes.generators
    simba.codes.genesis
    simba.codes.gpt
+   simba.codes.madx
    simba.codes.ocelot
    simba.codes.opal
    simba.codes.wake_t

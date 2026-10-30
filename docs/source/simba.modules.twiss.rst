@@ -12,6 +12,14 @@ simba.modules.twiss.astra module
    :show-inheritance:
    :undoc-members:
 
+simba.modules.twiss.bmad module
+-------------------------------
+
+.. automodule:: simba.modules.twiss.bmad
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 simba.modules.twiss.cheetah module
 ----------------------------------
 
@@ -48,6 +56,14 @@ simba.modules.twiss.hdf5 module
 -------------------------------
 
 .. automodule:: simba.modules.twiss.hdf5
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+simba.modules.twiss.madx module
+-------------------------------
+
+.. automodule:: simba.modules.twiss.madx
    :members:
    :show-inheritance:
    :undoc-members:

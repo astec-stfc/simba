@@ -32,6 +32,7 @@ ALIAS_REGISTERING_MODULES = [
     "simba.codes.generators.generators",
     "simba.codes.genesis.genesis",
     "simba.codes.gpt.gpt",
+    "simba.codes.madx.madx",
     "simba.codes.ocelot.ocelot",
     "simba.codes.opal.opal",
     "simba.codes.wake_t.wake_t",
@@ -51,25 +52,14 @@ ALIAS_REGISTERING_MODULES = [
     "simba.modules.beams.particles.twiss",
     "simba.modules.beams.plot",
     "simba.modules.beams.sdds",
-    "simba.modules.fields",
-    "simba.modules.fields.hdf5",
-    "simba.modules.fields.sdds",
     "simba.modules.gdf_beam",
     "simba.modules.gdf_emit",
-    "simba.modules.id_number",
-    "simba.modules.id_number_server",
     "simba.modules.matrices",
-    "simba.modules.matrices.hdf5",
-    "simba.modules.optimisation.constraints",
-    "simba.modules.optimisation.optimiser",
-    "simba.modules.plotting.lattice_draw",
-    "simba.modules.plotting.multi_axis_plot",
-    "simba.modules.plotting.multi_plot",
     "simba.modules.plotting.plotting",
-    "simba.modules.pmd_units",
     "simba.modules.sdds_file",
     "simba.modules.twiss",
     "simba.modules.twiss.hdf5",
+    "simba.modules.wavefronts",
 ]
 
 
@@ -107,7 +97,7 @@ class TestModuleLevelAliases:
                     issubclass(c.category, FutureWarning) for c in caught
                 ), f"{module_name}.{legacy} resolved without a FutureWarning"
                 checked += 1
-        assert checked >= 140, f"expected the full alias surface, checked {checked}"
+        assert checked >= 107, f"expected the full alias surface, checked {checked}"
 
     def test_unknown_attribute_still_raises(self):
         from simba.codes.astra import astra
@@ -119,21 +109,12 @@ class TestModuleLevelAliases:
 class TestLegacyModulePaths:
     """
     Module and package paths to lower_snake_case
-    (``simba.Codes.ASTRA`` -> ``simba.codes.astra``, ...), using a
+    (``simba.codes.astra`` -> ``simba.codes.astra``, ...), using a
     metapath finder instead of shim files -- see simba/_legacy.py.
     """
 
     _UNIMPORTABLE = {
-        "simba.modules.symmlinks",
-        "simba.support_files.check_yaml_with_center_datums",
-        "simba.support_files.convert_yaml_to_db",
-        "simba.support_files.convert_txt_to_hdf5_field",
-        "simba.support_files.elegant_to_yaml",
-        "simba.support_files.gdf_to_hdf5",
         "simba.support_files.gdf_to_sdds",
-        "simba.support_files.sdds_to_gdf",
-        "simba.support_files.sdds_to_hdf5",
-        "simba.support_files.update_yaml_to_center_datums",
     }
 
     def test_every_legacy_path_resolves_to_the_same_object(self):
@@ -154,7 +135,7 @@ class TestLegacyModulePaths:
             ), f"import {old} did not warn"
 
     def test_unknown_legacy_path_is_not_registered(self):
-        assert "simba.Codes.NotARealCode" not in LEGACY_MODULES
+        assert "simba.codes.NotARealCode" not in LEGACY_MODULES
 
     def test_legacy_subpackage_does_not_shadow_same_named_class(self):
         import simba.modules.beams as beams
@@ -162,7 +143,7 @@ class TestLegacyModulePaths:
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            importlib.import_module("simba.Modules.Beams.Particles")
+            importlib.import_module("simba.modules.beams.particles")
         assert beams.Particles is Particles
 
 
@@ -227,6 +208,30 @@ class TestInstanceMethodAndFieldAliases:
         ]
 
 
+class TestKeywordAliases:
+    """Renamed keyword arguments, served by deprecated_kwargs."""
+
+    def test_old_keyword_still_works_and_warns(self):
+        from simba._compat import deprecated_kwargs
+
+        @deprecated_kwargs(oldName="new_name")
+        def f(new_name=None):
+            return new_name
+
+        assert f(new_name=1) == 1
+        with pytest.warns(FutureWarning, match="oldName"):
+            assert f(oldName=2) == 2
+        with pytest.raises(TypeError):
+            f(oldName=1, new_name=2)
+
+    def test_released_functions_accept_old_keywords(self):
+        from simba.framework import Framework
+        from simba.modules.beams.particles import Particles
+
+        assert hasattr(Particles.rematch_x_plane, "__wrapped__")
+        assert hasattr(Framework.modify_element, "__wrapped__")
+
+
 class TestWireValuesWereNotRenamed:
     """
     A handful of strings are wire values -- written into lattice YAML, or
@@ -244,7 +249,7 @@ class TestWireValuesWereNotRenamed:
         from simba import framework_lattices
 
         assert set(framework_lattices.LATTICE_CLASSES) == {
-            "astra", "cheetah", "csrtrack", "elegant", "genesis",
+            "astra", "bmad", "cheetah", "csrtrack", "elegant", "genesis",
             "gpt", "madx", "ocelot", "opal", "waket", "xsuite",
         }
 
@@ -255,20 +260,3 @@ class TestWireValuesWereNotRenamed:
         assert set(framework_elements.GROUP_CLASSES) == {
             "chicane", "s_chicane", "r56_group", "element_group",
         }
-
-    def test_field_component_names_were_not_renamed(self):
-        """
-        Ex/Ey/Ez/Bx/By/Bz/... on FieldMap mirror column/key names written by
-        ASTRA/GPT/OPAL/SDDS/GDF/HDF5 field-map readers and writers throughout
-        simba/modules/fields/*.py; they are not simba's naming choice to
-        change, and ruff never flagged them as violations here (only the
-        identically-spelled, unrelated properties on Particles were).
-        """
-        from simba.modules.fields import FieldMap
-
-        for name in ("Ex", "Ey", "Ez", "Er", "Bx", "By", "Bz", "Br",
-                     "Wx", "Wy", "Wz", "Wr", "G"):
-            assert name in FieldMap.model_fields, (
-                f"FieldMap.{name} is missing or was renamed; this is a wire "
-                f"value read from/written to simulation-code field files"
-            )

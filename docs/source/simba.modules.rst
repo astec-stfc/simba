@@ -8,9 +8,7 @@ Subpackages
    :maxdepth: 4
 
    simba.modules.beams
-   simba.modules.fields
    simba.modules.matrices
-   simba.modules.optimisation
    simba.modules.plotting
    simba.modules.twiss
 
@@ -21,6 +19,14 @@ simba.modules.constants module
 ------------------------------
 
 .. automodule:: simba.modules.constants
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+simba.modules.device\_program module
+------------------------------------
+
+.. automodule:: simba.modules.device_program
    :members:
    :show-inheritance:
    :undoc-members:
@@ -41,22 +47,6 @@ simba.modules.gdf\_emit module
    :show-inheritance:
    :undoc-members:
 
-simba.modules.id\_number module
--------------------------------
-
-.. automodule:: simba.modules.id_number
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.id\_number\_server module
----------------------------------------
-
-.. automodule:: simba.modules.id_number_server
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 simba.modules.math\_parser module
 ---------------------------------
 
@@ -65,34 +55,10 @@ simba.modules.math\_parser module
    :show-inheritance:
    :undoc-members:
 
-simba.modules.merge\_two\_dicts module
---------------------------------------
-
-.. automodule:: simba.modules.merge_two_dicts
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.pmd\_units module
--------------------------------
-
-.. automodule:: simba.modules.pmd_units
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 simba.modules.sdds\_file module
 -------------------------------
 
 .. automodule:: simba.modules.sdds_file
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.symmlinks module
-------------------------------
-
-.. automodule:: simba.modules.symmlinks
    :members:
    :show-inheritance:
    :undoc-members:

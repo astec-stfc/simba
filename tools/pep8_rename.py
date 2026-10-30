@@ -5,6 +5,9 @@ Usage
 -----
     python tools/pep8_rename.py --map tools/renames/<name>.toml --check
     python tools/pep8_rename.py --map tools/renames/<name>.toml --apply
+
+``[classes]``, ``[functions]`` and ``[globals]`` rename module-level names
+everywhere; ``[locals]`` and ``[parameters]`` only where a function binds them.
 """
 
 from __future__ import annotations
@@ -23,6 +26,22 @@ except ImportError:  # pragma: no cover
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_local_map(path: Path) -> tuple[dict[str, str], set[str]]:
+    """
+    The ``[locals]`` and ``[parameters]`` sections: names renamed only where a
+    function binds them. Parameters also rename call-site keywords and the
+    name in their function's docstring.
+    """
+    with open(path, "rb") as fh:
+        raw = tomllib.load(fh)
+    params = raw.get("parameters", {})
+    local_map = {**raw.get("locals", {}), **params}
+    clash = {k for k in set(raw.get("locals", {})) & set(params) if raw["locals"][k] != params[k]}
+    if clash:
+        raise ValueError(f"{path}: mapped differently in [locals] and [parameters]: {clash}")
+    return local_map, set(params)
 
 
 def load_map(path: Path) -> tuple[dict[str, str], set[str]]:
@@ -192,17 +211,111 @@ class _Renamer(cst.CSTTransformer):
         return updated_node.with_changes(value=rewritten)
 
 
+def _function_scope(scope):
+    while isinstance(scope, cst.metadata.ComprehensionScope):
+        scope = scope.parent
+    return scope if isinstance(scope, cst.metadata.FunctionScope) else None
+
+
+class _LocalRenamer(cst.CSTTransformer):
+    """
+    Renames names bound inside a function (locals, parameters), never attributes.
+    """
+
+    METADATA_DEPENDENCIES = (cst.metadata.ScopeProvider, cst.metadata.PositionProvider)
+
+    def __init__(self, local_map: dict[str, str], params: set[str]):
+        self.local_map = local_map
+        self.params = params
+        self.skip: set[int] = set()
+        self.count = 0
+
+    def visit_Attribute(self, node: cst.Attribute) -> None:
+        self.skip.add(id(node.attr))
+
+    def visit_Arg(self, node: cst.Arg) -> None:
+        if node.keyword is not None:
+            self.skip.add(id(node.keyword))
+
+    def visit_Call(self, node: cst.Call) -> None:
+        # @deprecated_kwargs(oldName="new_name") keeps the old names on purpose
+        if isinstance(node.func, cst.Name) and node.func.value == "deprecated_kwargs":
+            self.skip.update(id(a) for a in node.args)
+
+    def leave_Arg(self, original_node: cst.Arg, updated_node: cst.Arg) -> cst.Arg:
+        kw = original_node.keyword
+        if kw is None or kw.value not in self.params or id(original_node) in self.skip:
+            return updated_node
+        self.count += 1
+        return updated_node.with_changes(keyword=kw.with_changes(value=self.local_map[kw.value]))
+
+    def leave_Name(self, original_node: cst.Name, updated_node: cst.Name) -> cst.Name:
+        new = self.local_map.get(original_node.value)
+        if new is None or id(original_node) in self.skip:
+            return updated_node
+        try:
+            scope = self.get_metadata(cst.metadata.ScopeProvider, original_node)
+        except KeyError:
+            return updated_node
+        if scope is None:
+            return updated_node
+        assignments = scope[original_node.value]
+        if not assignments or not all(_function_scope(a.scope) for a in assignments):
+            return updated_node
+        # an imported name is the other module's to choose
+        if any(isinstance(getattr(a, "node", None), (cst.Import, cst.ImportFrom)) for a in assignments):
+            return updated_node
+        for a in assignments:
+            if any(b.scope is a.scope for b in a.scope[new]):
+                line = self.get_metadata(cst.metadata.PositionProvider, original_node).start.line
+                raise ValueError(f"line {line}: '{new}' is already bound where '{original_node.value}' is")
+        self.count += 1
+        return updated_node.with_changes(value=new)
+
+    def leave_FunctionDef(
+        self, original_node: cst.FunctionDef, updated_node: cst.FunctionDef
+    ) -> cst.FunctionDef:
+        """
+        Rename the function's own parameters in its docstring.
+        """
+        p = original_node.params
+        names = [x.name.value for x in (*p.posonly_params, *p.params, *p.kwonly_params)]
+        names = [n for n in names if n in self.params]
+        body = updated_node.body.body
+        if not names or not body or not isinstance(body[0], cst.SimpleStatementLine):
+            return updated_node
+        expr = body[0].body[0]
+        if not (isinstance(expr, cst.Expr) and isinstance(expr.value, cst.SimpleString)):
+            return updated_node
+        doc = expr.value.value
+        for n in names:
+            doc = re.sub(rf"\b{n}\b", self.local_map[n], doc)
+        line = body[0].with_changes(body=[expr.with_changes(value=expr.value.with_changes(value=doc))])
+        return updated_node.with_changes(
+            body=updated_node.body.with_changes(body=[line, *body[1:]])
+        )
+
+
 def rename_source(
     source: str,
     renames: dict[str, str],
     docstrings: bool,
     keep_attrs: set[str] | None = None,
+    local_map: dict[str, str] | None = None,
+    params: set[str] | None = None,
 ) -> tuple[str, int]:
-    wrapper = cst.metadata.MetadataWrapper(cst.parse_module(source), unsafe_skip_copy=True)
-    collector = _ProtectedNameCollector(set(renames), keep_attrs)
-    wrapper.visit(collector)
-    transformer = _Renamer(renames, collector.protected, docstrings)
-    return wrapper.module.visit(transformer).code, transformer.count
+    count = 0
+    if renames:
+        wrapper = cst.metadata.MetadataWrapper(cst.parse_module(source), unsafe_skip_copy=True)
+        collector = _ProtectedNameCollector(set(renames), keep_attrs)
+        wrapper.visit(collector)
+        transformer = _Renamer(renames, collector.protected, docstrings)
+        source, count = wrapper.module.visit(transformer).code, transformer.count
+    if local_map:
+        wrapper = cst.metadata.MetadataWrapper(cst.parse_module(source), unsafe_skip_copy=True)
+        local = _LocalRenamer(local_map, params or set())
+        source, count = wrapper.visit(local).code, count + local.count
+    return source, count
 
 
 def iter_python_files(paths: list[Path]) -> list[Path]:
@@ -240,18 +353,23 @@ def main() -> int:
     args = ap.parse_args()
 
     renames, keep_attrs = load_map(args.map)
-    print(f"{len(renames)} renames from {args.map}\n", file=sys.stderr)
+    local_map, params = load_local_map(args.map)
+    print(f"{len(renames) + len(local_map)} renames from {args.map}\n", file=sys.stderr)
 
     total_files = total_edits = 0
     for path in iter_python_files(args.paths):
         source = path.read_text(encoding="utf-8")
-        if not any(old in source for old in renames):
+        if not any(old in source for old in (*renames, *local_map)):
             continue
         try:
-            new_source, count = rename_source(source, renames, args.docstrings, keep_attrs)
+            new_source, count = rename_source(
+                source, renames, args.docstrings, keep_attrs, local_map, params
+            )
         except cst.ParserSyntaxError as exc:
             print(f"SKIP {path}: {exc}", file=sys.stderr)
             continue
+        except ValueError as exc:
+            sys.exit(f"{path}: {exc}")
         if not count or new_source == source:
             continue
 

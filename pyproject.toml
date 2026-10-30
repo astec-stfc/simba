@@ -40,8 +40,9 @@ dependencies = [
     "numexpr",
     "openpmd-beamphysics>=0.10",
     "xopt",
-    "laura-accelerator>=1.0.4",
-    "tfs-pandas",
+    "laura-accelerator>=1.1.0",
+    "pytao>=1.0.0",
+    "nafflib",
 ]
 
 requires-python = ">= 3.11"
@@ -114,7 +115,8 @@ select = ["N"]  # pep8-naming only
 [tool.ruff.lint.per-file-ignores]
 "simba/_compat.py" = ["N801", "N802", "N803", "N806", "N807", "N815", "N816"]
 "simba/**/_compat*.py" = ["N801", "N802", "N803", "N806", "N807", "N815", "N816"]
-"simba/modules/symmlinks.py" = ["N801"]
+"tools/pep8_rename.py" = ["N802"]  # libcst's visit_<Node>/leave_<Node> hooks
+"unit_tests/test_naming_compat.py" = ["N802"]  # old camelCase names, on purpose
 
 [tool.ruff.lint.pep8-naming]
 classmethod-decorators = [
@@ -133,4 +135,13 @@ extend-ignore-names = [
     "sigma_cp_eV",             # momentum spread, in eV
     "h_J_s",                   # Planck constant, in J s
     "h_eV_s",                  # Planck constant, in eV s
+    "mass_eV",                 # rest mass, in eV
+    "mass_GeV",                # rest mass, in GeV
+    "pmass_GeV",               # proton rest mass, in GeV
+    "[A-Z]",                   # single-letter symbols: R/T maps, E energy, P momentum, ...
+    "[A-Z][0-9]*",             # indexed symbols: R11, T566, S66, E0, I0
+    "[A-Z][a-z]",              # subscripted symbols: Ei, Ef, Pi, Pf, Rb, Tb
+    "[EP]_*",                  # E_i, E_f, P_i, P_f_total
+    "L_inv",                   # inverse of the Cholesky factor L
+    "QT",                      # transpose of Q
 ]

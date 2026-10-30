@@ -4,26 +4,10 @@ simba.modules.plotting package
 Submodules
 ----------
 
-simba.modules.plotting.lattice\_draw module
--------------------------------------------
+simba.modules.plotting.ring module
+----------------------------------
 
-.. automodule:: simba.modules.plotting.lattice_draw
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.plotting.multi\_axis\_plot module
------------------------------------------------
-
-.. automodule:: simba.modules.plotting.multi_axis_plot
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.plotting.multi\_plot module
------------------------------------------
-
-.. automodule:: simba.modules.plotting.multi_plot
+.. automodule:: simba.modules.plotting.ring
    :members:
    :show-inheritance:
    :undoc-members:

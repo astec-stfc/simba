@@ -1,32 +1,20 @@
-"""
-SIMBA Particles Module
+"""Particle distribution in 6D phase space, its derived quantities and Twiss rematching."""
 
-This module defines the class and utilities for storing a particle distribution.
-
-Each beam consists of particles represented in 6-dimensional phase space (x, cpx, y, cpy, z, cpz),
-and appropriate transformations of these coordinates are also accessible as properties.
-
-Functions are also available for rematching the beam based on Twiss parameters.
-
-Classes:
-    - :class:`~simba.Modules.Particles.particles`: Container for a particle distribution.
-"""
-
-from simba._compat import DeprecatedMethodAliases
+from simba._compat import DeprecatedMethodAliases, deprecated_kwargs
 from copy import deepcopy as copy
 import warnings
 from math import copysign
 import numpy as np
 from ... import constants
-from .emittance import Emittance as emittanceobject
-from .twiss import Twiss as twissobject
-from .slice import Slice as sliceobject
-from .sigmas import Sigmas as sigmasobject
-from .centroids import Centroids as centroidsobject
-from .kde import Kde as kdeobject
+from .emittance import Emittance
+from .twiss import Twiss
+from .slice import Slice
+from .sigmas import Sigmas
+from .centroids import Centroids
+from .kde import Kde
 
 try:
-    from .mve import MVE as MVEobject
+    from .mve import MVE
 except ImportError:
     pass
 from ...units import UnitValue, unit_multiply
@@ -40,56 +28,10 @@ from typing import Dict, Any
 
 class Particles(DeprecatedMethodAliases, BaseModel):
     """
-    Class describing particles in 6D phase space
-    [x (m), y (m), z (m) / t (s), px (kg*m/s), py (kg*m/s), pz (kg*m/s)].
+    Particles in 6D phase space: x, y, z [m] (or t [s]) and px, py, pz [kg*m/s].
 
-    The following objects are created based on this distribution:
-
-    - :attr:`~Centroids` -- see :class:`~simba.Modules.Beams.Particles.centroids.Centroids`
-
-    - :attr:`~Emittance` -- see :class:`~simba.Modules.Beams.Particles.emittance.Emittance`
-
-    - :attr:`~Kde` -- see :class:`~simba.Modules.Beams.Particles.kde.Kde`
-
-    - :attr:`~mve` -- see :class:`~simba.Modules.Beams.Particles.mve.MVE`
-
-    - :attr:`~Sigmas` -- see :class:`~simba.Modules.Beams.Particles.sigmas.Sigmas`
-
-    - :attr:`~Slice` -- see :class:`~simba.Modules.Beams.Particles.slice.Slice`
-
-    - :attr:`~Twiss` -- see :class:`~simba.Modules.Beams.Particles.twiss.Twiss`
-
-    The following properties are derived from these arrays:
-
-    - :attr:`~fullbeam` -- the transpose of the 6D array.
-
-    - [:attr:`~xp`, :attr:`~yp`] -- horizontal and vertical angular distributions.
-
-    - [:attr:`~xc`, :attr:`~xpc`, :attr:`~yc`, :attr:`~ypc`] -- horizontal and vertical positions and
-    angular distributions, corrected for dispersion.
-
-    - [:attr:`~cpx`, :attr:`~cpy`, :attr:`~cpz`] -- the beam momenta in eV/c.
-
-    - :attr:`~deltap` -- fractional momentum deviation from the mean.
-
-    - [:attr:`~p`, :attr:`~cp`] -- total beam momentum in kg*m/s and eV/c, respectively.
-
-    - [:attr:`~ex`, :attr:`~ey`, :attr:`~ez`] -- beam energies in eV.
-
-    - [:attr:`~bx`, :attr:`~by`, :attr:`~bz`] -- relativistic betas.
-
-    - :attr:`~gamma` -- relativistic Lorentz factor.
-
-    - :attr:`~brho` -- magnetic rigidity.
-
-    - :attr:`~beta_gamma` -- beam momentum as beta*gamma.
-
-    - [:attr:`~kinetic_energy`, :attr:`~mean_energy`] -- kinetic energy in J and its mean.
-
-    - :attr:`~E0_eV` -- rest energy of the particles in eV.
-
-    - :attr:`~q` -- total charge of the bunch in C.
-
+    The analysis objects (:attr:`Centroids`, :attr:`Emittance`, :attr:`Kde`, :attr:`mve`,
+    :attr:`Sigmas`, :attr:`Slice`, :attr:`Twiss`) are built on first access.
     """
 
     
@@ -117,96 +59,75 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         arbitrary_types_allowed=True,
     )
 
-    # properties = {
-    #     "x": "m",
-    #     "y": "m",
-    #     "z": "m",
-    #     "t": "s",
-    #     "px": "kg*m/s",
-    #     "py": "kg*m/s",
-    #     "pz": "kg*m/s",
-    #     "p": "kg*m/s",
-    #     "particle_mass": "kg",
-    #     "particle_rest_energy": "J",
-    #     "particle_rest_energy_eV": "eV/c",
-    #     "particle_charge": "C",
-    # }
-
-    # particle_mass = UnitValue(constants.m_e, "kg")
-    # E0 = UnitValue(particle_mass * constants.speed_of_light**2, "J")
-    # E0_eV = UnitValue(E0 / constants.elementary_charge, "eV/c")
     q_over_c: UnitValue = UnitValue(
         constants.elementary_charge / constants.speed_of_light, "C/c"
     )
-    """Elementary charge divided by speed of light"""
+    """Elementary charge over speed of light."""
 
     speed_of_light: UnitValue = UnitValue(constants.speed_of_light, "m/s")
-    """Speed of light"""
 
     mass: UnitValue | list | np.ndarray = None
-    """Mass of particles [kg] -- can be all the same, or variable
-    #TODO deprecated?"""
+    """Particle mass [kg]; unused, see :attr:`particle_mass`."""
 
     particle_mass: UnitValue | list | np.ndarray = None
-    """Mass of particles [kg] -- can be all the same, or variable"""
+    """Per-particle mass [kg]."""
 
     particle_rest_energy: UnitValue | list | np.ndarray = None
-    """Rest mass energy of the particle in kg"""
+    """Per-particle rest energy [J]."""
 
     particle_rest_energy_eV: UnitValue | list | np.ndarray = None
-    """Rest mass energy of the particle in eV"""
+    """Per-particle rest energy [eV]."""
 
     particle_charge: UnitValue | list | np.ndarray = None
-    """Charge of the particle [C] -- can be all the same, or variable
-    #TODO deprecated?"""
+    """Charge of one physical particle [C], e.g. -e for electrons."""
 
     charge: UnitValue | list | np.ndarray = None
-    """Charge of the particle [C] -- can be all the same, or variable"""
+    """Per-macroparticle charge [C]."""
 
     clock: UnitValue | list | np.ndarray = None
-    """Time unit of particles (ASTRA-type)"""
+    """ASTRA clock column."""
 
     t: UnitValue | list | np.ndarray = None
-    """Time coordinates of particles [s]"""
+    """Time [s]."""
 
     total_charge: UnitValue | float = None
-    """Total charge of particle bunch [C]"""
+    """Bunch charge [C]."""
 
     x: UnitValue | list | np.ndarray = None
-    """Horizontal coordinates of particles [m]"""
+    """Horizontal position [m]."""
 
     y: UnitValue | list | np.ndarray = None
-    """Vertical coordinates of particles [m]"""
+    """Vertical position [m]."""
 
     z: UnitValue | list | np.ndarray = None
-    """Longitudinal coordinates of particles [m]"""
+    """Longitudinal position [m]."""
 
     s: UnitValue | list | np.ndarray | float = None
-    """s-position coordinates of particles [m]"""
+    """s position [m]."""
 
     px: UnitValue | list | np.ndarray = None
-    """Horizontal momentum of particles [kg*m/s]"""
+    """Horizontal momentum [kg*m/s]."""
 
     py: UnitValue | list | np.ndarray = None
-    """Vertical momentum of particles [kg*m/s]"""
+    """Vertical momentum [kg*m/s]."""
 
     pz: UnitValue | list | np.ndarray = None
-    """Longitudinal momentum of particles [kg*m/s]"""
+    """Longitudinal momentum [kg*m/s]."""
 
     status: UnitValue | list | np.ndarray = None
-    """Status of particles for OpenPMD-type distributions"""
+    """openPMD particle status."""
 
     nmacro: int | np.ndarray | UnitValue = None
-    """Number of macroparticles in this object"""
+    """Physical particles per macroparticle."""
 
     theta: UnitValue | float = 0.0
-    """Horizontal rotation of particle distribution with respect to the nominal axis [rad]"""
+    """Horizontal rotation from the nominal axis [rad]."""
 
     toffset: float | UnitValue = None
-    """Temporal offset [s]"""
+    """Time offset [s]."""
 
     offset: UnitValue | list | np.ndarray = [0, 0, 0]
-    """Beam positional offset in Cartesian coordinates"""
+    """Position offset [x, y, z] [m]."""
 
     species_name: Dict = {1: "electron", 2: "positron", 3: "proton", 4: "hydrogen"}
 
@@ -216,63 +137,46 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         3: constants.m_p,  # proton
         4: constants.m_p,  # hydrogen ion
     }
-    """Dictionary representing the index and mass of supported particles"""
+    """Mass [kg] of each particle index."""
 
     charge_sign_index: Dict = {1: -1, 2: 1, 3: 1, 4: 1}
-    """Dictionary representing the index and charge of supported particles"""
+    """Charge sign of each particle index."""
 
     def sign(self, x):
         return copysign(1, x)
 
     def get_particle_index(self, m: float, q: int) -> int:
         """
-        Get the index of a particle from mass and charge index.
+        Particle index (see :attr:`mass_index`) from mass and charge; masses match to 10%.
 
         Parameters
         ----------
         m: float
-            Mass of particle
+            Mass [kg]
         q: int
-            Charge of particle
+            Charge; only its sign is used
 
         Returns
         -------
         int
-            Particle index (see :attr:`~mass_index` and :attr:`~charge_sign_index`.
         """
         if m == constants.m_e or (0.9 * constants.m_e) < m < (1.1 * constants.m_e):
             if self.sign(q) > 0:
-                # print('found positron')
                 return 2
-            # print('found electron')
             return 1
         elif m == constants.m_p or (0.9 * constants.m_p) < m < (1.1 * constants.m_p):
             if self.sign(q) > 0:
-                # print('found proton')
                 return 3
-            # print('found h-')
             return 4
         else:
             raise ValueError(f"Particle with mass {m} and charge {q} not supported")
 
-    """ ********************  Statistical Parameters  ************************* """
-
     def __init__(self, *args, **kwargs):
-        super(Particles, self).__init__(*args, **kwargs)
-
-    #
-    # def __getitem__(self, key):
-    #     if isinstance(super(Particles, self).__getitem__(key), (list, tuple)):
-    #         return np.array(super(Particles, self).__getitem__(key))
-    #     else:
-    #         try:
-    #             return super(Particles, self).__getitem__(key)
-    #         except KeyError:
-    #             raise AttributeError(key)
+        super().__init__(*args, **kwargs)
 
     def model_dump(self, *args, **kwargs) -> Dict:
         # Only include computed fields
-        computed_keys = {f for f in self.__pydantic_decorators__.computed_fields.keys()}
+        computed_keys = set(self.__pydantic_decorators__.computed_fields)
         full_dump = super().model_dump(*args, **kwargs)
         mod_dump = {k: v for k, v in full_dump.items() if k in computed_keys}
         for col in ["x", "y", "z", "cpx", "cpy", "cpz"]:
@@ -282,120 +186,68 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         return mod_dump
 
     @property
-    def slice(self) -> sliceobject:
-        """
-        Get the slice properties from the distribution.
-
-        Returns
-        -------
-        :class:`~simba.Modules.Beams.Particles.slices.slices`
-            The slice properties
-        """
+    def slice(self) -> Slice:
+        """Slice properties."""
         if not hasattr(self, "_slice"):
-            self._slice = sliceobject(self)
+            self._slice = Slice(self)
         return self._slice
 
     @property
-    def emittance(self) -> emittanceobject:
-        """
-        Get the emittance calculations from the distribution.
-
-        Returns
-        -------
-        :class:`~simba.Modules.Beams.Particles.emittance.Emittance`
-            Beam emittance
-        """
+    def emittance(self) -> Emittance:
+        """Emittance calculations."""
         if not hasattr(self, "_emittance"):
-            self._emittance = emittanceobject(self)
+            self._emittance = Emittance(self)
         return self._emittance
 
     @property
-    def twiss(self) -> twissobject:
-        """
-        Get the Twiss parameters from the distribution.
-
-        Returns
-        -------
-        :class:`~simba.Modules.Beams.Particles.twiss.Twiss`
-            Twiss parameters
-        """
+    def twiss(self) -> Twiss:
+        """Twiss parameters."""
         if not hasattr(self, "_twiss"):
-            self._twiss = twissobject(self)
+            self._twiss = Twiss(self)
         return self._twiss
 
     @property
-    def sigmas(self) -> sigmasobject:
-        """
-        Get the beam sigmas from the distribution.
-
-        Returns
-        -------
-        :class:`~simba.Modules.Beams.Particles.sigmas.Sigmas`
-            Beam sigmas
-        """
+    def sigmas(self) -> Sigmas:
+        """Beam sigmas."""
         if not hasattr(self, "_sigmas"):
-            self._sigmas = sigmasobject(self)
+            self._sigmas = Sigmas(self)
         return self._sigmas
 
     @property
-    def centroids(self) -> centroidsobject:
-        """
-        Get the centroids from the distribution.
-
-        Returns
-        -------
-        :class:`~simba.Modules.Beams.Particles.centroids.Centroids`
-            Beam centroids
-        """
+    def centroids(self) -> Centroids:
+        """Beam centroids."""
         if not hasattr(self, "_mean"):
-            self._mean = centroidsobject(self)
+            self._mean = Centroids(self)
         return self._mean
 
     @property
-    def kde(self) -> kdeobject:
-        """
-        Get the kernel density estimator from the distribution.
-
-        Returns
-        -------
-        :class:`~simba.Modules.Beams.Particles.kde.Kde`
-            KDE
-        """
+    def kde(self) -> Kde:
+        """Kernel density estimator."""
         if not hasattr(self, "_kde"):
-            self._kde = kdeobject(self)
+            self._kde = Kde(self)
         return self._kde
 
     @property
     def mve(self) -> Any:
-        """
-        Get the minimum volume ellipse from the distribution.
-
-        Returns
-        -------
-        :class:`~simba.Modules.Beams.Particles.mve.MVE`
-            The MVE
-        """
+        """Minimum volume ellipse (:class:`~simba.modules.beams.particles.mve.MVE`)."""
         if not hasattr(self, "_mve"):
-            self._mve = MVEobject(self)
+            self._mve = MVE(self)
         return self._mve
 
     def covariance(
         self, u: np.ndarray | UnitValue, up: np.ndarray | UnitValue
     ) -> UnitValue | int:
         """
-        Get the covariance from two arrays
+        Covariance of two arrays.
 
         Parameters
         ----------
-        u: np.ndarray or :class:`~simba.Modules.units.UnitValue`
-            First column
-        up: np.ndarray or :class:`~simba.Modules.units.UnitValue`
-            Second column
+        u, up: np.ndarray or UnitValue
 
         Returns
         -------
-        :class:`~simba.Modules.units.UnitValue` or int
-            Covariance (returns zero if arrays are not of same length)
+        UnitValue or int
+            Covariance; 0, with a warning, if either array has fewer than two entries
         """
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -411,78 +263,58 @@ class Particles(DeprecatedMethodAliases, BaseModel):
 
     def eta_correlation(self, u) -> UnitValue | int:
         """
-        Get the covariance between an array and the beam momentum
-        :attr:`~p`
+        Correlation of an array with the momentum, cov(u, p) / cov(p, p).
 
         Parameters
         ----------
-        u: np.ndarray or :class:`~simba.Modules.units.UnitValue`
-            Column to correlate with `p`
+        u: np.ndarray or UnitValue
 
         Returns
         -------
-        :class:`~simba.Modules.units.UnitValue` or int
-            Covariance
+        UnitValue or int
         """
         return self.covariance(u, self.p) / self.covariance(self.p, self.p)
 
     def eta_corrected(self, u) -> UnitValue:
         """
-        Correct a column with respect to the beam momentum, subtracting
-        :func:`~eta_correlation` from u multiplied with :attr:`~p`
+        Remove the momentum correlation from an array: u - :meth:`eta_correlation` * p.
 
         Parameters
         ----------
-        u: np.ndarray or :class:`~simba.Modules.units.UnitValue`
-            Column to correct with respect to `p`
+        u: np.ndarray or UnitValue
 
         Returns
         -------
-        :class:`~simba.Modules.units.UnitValue` or int
-            Corrected column
+        UnitValue
         """
         return u - self.eta_correlation(u) * self.p
 
     def apply_mask(self, mask: Any) -> None:
         """
-        Cut the beam with respect to a mask, removing some particles
+        Keep only the particles selected by a mask, in every per-particle array.
 
         Parameters
         ----------
         mask: int | np.ndarray | list
-            Mask to apply
+            Index or boolean mask
         """
-        prebeam = self.fullbeam
-        cutbeam = prebeam[mask, :]
-        self.fullbeam = cutbeam.T
+        n = len(self.x)
+        for key, value in self:
+            if isinstance(value, np.ndarray) and value.shape[:1] == (n,):
+                setattr(self, key, value[mask])
 
     @property
     def fullbeam(self) -> np.ndarray:
-        """
-        Get the full beam as a transpose of all six columns.
-
-        Returns
-        -------
-        np.ndarray
-            The beam object as [x,y,z,px,py,pz]
-        """
+        """(N, 6) array of [x, y, z, px, py, pz]."""
         return np.array([self.x, self.y, self.z, self.px, self.py, self.pz]).T
 
     @fullbeam.setter
     def fullbeam(self, beam):
-        self.x, self.y, self.z, self.px, self.py, self.pz, self.t, self.nmacro, self.charge = np.array(beam).T
+        self.x, self.y, self.z, self.px, self.py, self.pz = np.array(beam).T
 
     @property
     def particle_index(self) -> list:
-        """
-        Get the particle index from the mass and charge of all particles.
-
-        Returns
-        -------
-        list
-            The particle index for all :attr:`~particle_mass` and :attr:`~charge`.
-
-        """
+        """:meth:`get_particle_index` of every particle."""
         return [
             self.get_particle_index(m, q)
             for m, q in zip(self.particle_mass, self.charge)
@@ -490,409 +322,203 @@ class Particles(DeprecatedMethodAliases, BaseModel):
 
     @property
     def chargesign(self) -> list:
-        """
-        Get the sign of charge all particles
-
-        Returns
-        -------
-        list
-            The charge signs of all particles
-
-        """
+        """Charge sign of every particle."""
         return [self.sign(q) for q in self.charge]
 
     @property
     def xc(self) -> UnitValue:
-        """
-        Get the horizontal distribution corrected with respect to dispersion
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The corrected horizontal distribution
-        """
+        """Horizontal position with dispersion removed [m]."""
         return UnitValue(self.eta_corrected(self.x), "m")
 
     @property
     def xpc(self) -> UnitValue:
-        """
-        Get the horizontal angle corrected with respect to dispersion
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The corrected horizontal angle
-        """
+        """Horizontal angle with dispersion removed."""
         return UnitValue(self.eta_corrected(self.xp), "")
 
     @property
     def yc(self) -> UnitValue:
-        """
-        Get the vertical distribution corrected with respect to dispersion
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The corrected vertical distribution
-        """
+        """Vertical position with dispersion removed [m]."""
         return UnitValue(self.eta_corrected(self.y), "m")
 
     @property
     def ypc(self) -> UnitValue:
-        """
-        Get the vertical angle corrected with respect to dispersion
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The corrected vertical angle
-        """
+        """Vertical angle with dispersion removed."""
         return UnitValue(self.eta_corrected(self.yp), "")
 
     @property
     def cpx(self) -> UnitValue:
-        """
-        Get the horizontal momentum in eV/c
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The horizontal momentum
-        """
+        """Horizontal momentum [eV/c]."""
         return UnitValue(self.px / self.q_over_c, "eV/c")
 
     @property
     def cpy(self) -> UnitValue:
-        """
-        Get the vertical momentum in eV/c
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The vertical momentum
-        """
+        """Vertical momentum [eV/c]."""
         return UnitValue(self.py / self.q_over_c, "eV/c")
 
     @property
     def cpz(self) -> UnitValue:
-        """
-        Get the longitudinal momentum in eV/c
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The longitudinal momentum
-        """
+        """Longitudinal momentum [eV/c]."""
         return UnitValue(self.pz / self.q_over_c, "eV/c")
 
     @property
     def deltap(self) -> UnitValue:
-        """
-        Get the fractional beam momentum
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The fractional momentum
-        """
+        """Fractional momentum deviation from the mean."""
         return (self.cp - np.mean(self.cp)) / np.mean(self.cp)
 
     @property
     def xp(self) -> UnitValue:
-        """
-        Get the horizontal momentum angle in rad
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The horizontal angle
-        """
+        """Horizontal angle, arctan(px/pz) [rad]."""
         return UnitValue(np.arctan(self.px / self.pz), "rad")
 
     @property
     def yp(self) -> UnitValue:
-        """
-        Get the vertical momentum angle in rad
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The vertical angle
-        """
+        """Vertical angle, arctan(py/pz) [rad]."""
         return UnitValue(np.arctan(self.py / self.pz), "rad")
 
     @property
     def p(self) -> UnitValue:
-        """
-        Get the total beam momentum in kg*m/s
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The beam momentum
-        """
+        """Total momentum [kg*m/s]."""
         return UnitValue(self.cp * self.q_over_c, "kg*m/s")
 
     @property
     def cp(self) -> UnitValue:
-        """
-        Get the total beam momentum in eV/C
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The beam momentum
-        """
+        """Total momentum [eV/c]."""
         return UnitValue(np.sqrt(self.cpx**2 + self.cpy**2 + self.cpz**2), "eV/c")
 
     @property
     def brho(self) -> UnitValue:
-        """
-        Get the magnetic rigidity in the longitudinal direction
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            Magnetic rigidity
-        """
+        """Magnetic rigidity from the mean pz [T*m]."""
         return UnitValue(np.mean(self.pz) / constants.elementary_charge, "T*m")
 
     @property
     def E0_eV(self) -> UnitValue:
-        """
-        Get the particle rest energy in eV;
-        see :attr:`~particle_rest_energy_eV`
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            Particle rest energy
-        """
+        """Alias of :attr:`particle_rest_energy_eV`."""
         return self.particle_rest_energy_eV
 
     @property
     def gamma(self) -> UnitValue:
-        """
-        Get the relativistic Lorentz factor of the beam distribution
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            Lorentz factor
-        """
+        """Lorentz factor."""
         return UnitValue(
             np.sqrt(1 + (self.cp.val / self.particle_rest_energy_eV.val) ** 2), ""
         )
 
     @property
     def beta_gamma(self) -> UnitValue:
-        """
-        Get the beam momentum as beta*gamma
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            Beam momentum
-        """
+        """Momentum as beta*gamma."""
         return UnitValue(self.cp / self.particle_rest_energy_eV, "")
 
     @property
     def energy(self) -> UnitValue:
-        """
-        Get the energy of the particles in eV
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The beam energy
-        """
+        """Total energy, gamma * rest energy [eV]."""
         return UnitValue(self.gamma * self.particle_rest_energy_eV, "eV")
 
     @property
     def ex(self) -> UnitValue:
-        """
-        Get the horizontal beam energy in eV
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The horizontal beam energy
-        """
+        """sqrt(E0^2 + cpx^2) [eV]."""
         return UnitValue(np.sqrt(self.particle_rest_energy_eV**2 + self.cpx**2), "eV")
 
     @property
     def ey(self) -> UnitValue:
-        """
-        Get the longitudinal beam energy in eV
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The longitudinal beam energy
-        """
+        """sqrt(E0^2 + cpy^2) [eV]."""
         return UnitValue(np.sqrt(self.particle_rest_energy_eV**2 + self.cpy**2), "eV")
 
     @property
     def ez(self) -> UnitValue:
-        """
-        Get the longitudinal beam energy in eV
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The longitudinal beam energy
-        """
+        """sqrt(E0^2 + cpz^2) [eV]."""
         return UnitValue(np.sqrt(self.particle_rest_energy_eV**2 + self.cpz**2), "eV")
 
     @property
     def bx(self) -> UnitValue:
-        """
-        Get the horizontal relativistic beta
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The horizontal relativistic beta
-        """
+        """Horizontal relativistic beta."""
         return UnitValue(self.cpx / self.energy, "")
 
     @property
     def by(self) -> UnitValue:
-        """
-        Get the vertical relativistic beta
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The vertical relativistic beta
-        """
+        """Vertical relativistic beta."""
         return UnitValue(self.cpy / self.energy, "")
 
     @property
     def bz(self) -> UnitValue:
-        """
-        Get the longitudinal relativistic beta
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The longitudinal relativistic beta
-        """
+        """Longitudinal relativistic beta."""
         return UnitValue(self.cpz / self.energy, "")
 
     @computed_field
     @property
     def q(self) -> UnitValue:
-        """
-        Get the total charge of the bunch in C
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            The total charge
-        """
+        """Bunch charge [C]."""
         return UnitValue(self.total_charge, "C")
 
     def set_total_charge(self, q: float) -> None:
         """
-        Set the total charge of the bunch in C.
-
-        This will also update the `charge` of the individual particles.
+        Set the bunch charge, sharing it equally between the macroparticles.
 
         Parameters
         ----------
         q: float
-            The total charge
+            Bunch charge [C]
         """
         self.total_charge = UnitValue(q, units="C")
         particle_q = q / (len(self.x))
         self.charge = UnitValue(np.full(len(self.x), particle_q), units="C")
 
-    # @property
-    # def sigma_z(self):
-    #     return self.rms(self.Bz*constants.speed_of_light*(self['t'] - np.mean(self['t'])))
-
     @property
     def kinetic_energy(self) -> UnitValue:
-        """
-        Get the kinetic energy of the particles in J
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            Kinetic energy of particles
-        """
+        """Kinetic energy [J]."""
         if self.particle_rest_energy is None:
-            self.particle_rest_energy = self.particle_rest_energy_eV / constants.elementary_charge
-        return UnitValue(
-            np.array(
-                (
-                    np.sqrt(self.particle_rest_energy**2 + self.cp**2)
-                    - self.particle_rest_energy**2
-                )
-            ),
-            "J",
-        )
+            self.particle_rest_energy = self.particle_rest_energy_eV * constants.elementary_charge
+        E0 = np.array(self.particle_rest_energy)
+        cp = np.array(self.cp) * constants.elementary_charge
+        return UnitValue(np.sqrt(E0**2 + cp**2) - E0, "J")
 
     @property
     def mean_energy(self) -> UnitValue:
-        """
-        Get the mean energy of the particles in J (the mean of :attr:`~kinetic_energy`)
-
-        Returns
-        -------
-        :class:`~simba.Modules.units.UnitValue`
-            Mean energy of particles
-        """
+        """Mean :attr:`kinetic_energy` [J]."""
         return UnitValue(np.mean(self.kinetic_energy), "J")
 
     def compute_correlations(
         self, x: UnitValue | np.ndarray, y: UnitValue | np.ndarray
     ) -> tuple:
         """
-        Get the covariances `(cov(x,x), cov(x,y), cov(y,y))`,
-        see :func:`~covariance`
+        Covariances (cov(x, x), cov(x, y), cov(y, y)); see :meth:`covariance`.
 
         Returns
         -------
         tuple
-            Covariances between the arrays provided
         """
         return self.covariance(x, x), self.covariance(x, y), self.covariance(y, y)
 
+    @deprecated_kwargs(nEmit="n_emit")
     def perform_transformation(
         self,
         x: UnitValue | np.ndarray,
         xp: UnitValue | np.ndarray,
         beta: bool | float | UnitValue = False,
         alpha: bool | float | UnitValue = False,
-        nEmit: bool | float | UnitValue = False,
+        n_emit: bool | float | UnitValue = False,
     ) -> tuple:
         """
-        Transform the arrays provided with respect to the Twiss and emittance functions given.
+        Transform a phase-space plane to the given Twiss parameters and emittance.
+
+        Dispersion is subtracted from ``x`` and ``xp`` (in place) before matching.
 
         Parameters
         ----------
-        x: :class:`~simba.Modules.units.UnitValue` or np.ndarray
-            The first array
-        xp: :class:`~simba.Modules.units.UnitValue` or np.ndarray
-            The second array
-        beta: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The beta function to transform the arrays; if `False`, use :func:`~compute_correlations`
-        alpha: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The alpha function to transform the arrays; if `False`, use :func:`~compute_correlations`
-        nEmit: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The emittance to transform the arrays; if `False`, use :func:`~compute_correlations`
+        x, xp: UnitValue or np.ndarray
+            Position and angle
+        beta, alpha: UnitValue or float or bool
+            Target Twiss parameters; False keeps the beam's own
+        n_emit: UnitValue or float or bool
+            Target normalised emittance; False keeps the beam's own
 
         Returns
         -------
         tuple
-            The transformed arrays
+            The transformed (x, xp)
         """
         p = self.cp
-        pAve = np.mean(p)
+        p_ave = np.mean(p)
         gamma = np.mean(self.gamma)
-        p = p / pAve - 1
+        p = p / p_ave - 1
         eta1, etap1, _ = self.twiss.calculate_etax()
         x -= p * eta1
         xp -= p * etap1
@@ -907,8 +533,8 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         R12 = 0
         R21 = (alpha1 - alpha2) / np.sqrt(beta1 * beta2)
         R22 = beta1 / np.sqrt(beta1 * beta2)
-        if nEmit:
-            factor = np.sqrt(float(nEmit) / (emit * gamma))
+        if n_emit:
+            factor = np.sqrt(float(n_emit) / (emit * gamma))
             R11 *= factor
             R12 *= factor
             R22 *= factor
@@ -919,26 +545,25 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         xp = R21 * x0 + R22 * xp0
         return x, xp
 
+    @deprecated_kwargs(nEmit="n_emit")
     def rematch_x_plane(
         self,
         beta: UnitValue | float = None,
         alpha: UnitValue | float = None,
-        nEmit: UnitValue | float = None,
+        n_emit: UnitValue | float = None,
     ) -> None:
         """
-        Rematch :attr:`~x` and :attr:`~xp` with respect to the Twiss and emittance functions given.
+        Rematch the horizontal plane to the given Twiss parameters and emittance.
 
         Parameters
         ----------
-        beta: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The beta function to transform the arrays; if `False`, raise a warning
-        alpha: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The alpha function to transform the arrays; if `False`, raise a warning
-        nEmit: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The emittance to transform the arrays.
+        beta, alpha: UnitValue or float
+            Target Twiss parameters; give both or neither (warns if only one)
+        n_emit: UnitValue or float, optional
+            Target normalised emittance
         """
         if all([beta is not None and alpha is not None and beta is not False and alpha is not False]):
-            x, xp = self.perform_transformation(self.x, self.xp, beta, alpha, nEmit)
+            x, xp = self.perform_transformation(self.x, self.xp, beta, alpha, n_emit)
             self.x = UnitValue(x, "m")
 
             cpz = self.cp / np.sqrt(xp**2 + self.yp**2 + 1)
@@ -952,26 +577,25 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         else:
             warnings.warn("Both beta and alpha must be provided to rematch")
 
+    @deprecated_kwargs(nEmit="n_emit")
     def rematch_y_plane(
         self,
         beta: UnitValue | float | bool = False,
         alpha: UnitValue | float | bool = False,
-        nEmit: UnitValue | float | bool = False,
+        n_emit: UnitValue | float | bool = False,
     ) -> None:
         """
-        Rematch :attr:`~y` and :attr:`~yp` with respect to the Twiss and emittance functions given.
+        Rematch the vertical plane to the given Twiss parameters and emittance.
 
         Parameters
         ----------
-        beta: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The beta function to transform the arrays; if `False`, raise a warning
-        alpha: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The alpha function to transform the arrays; if `False`, raise a warning
-        nEmit: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The emittance to transform the arrays.
+        beta, alpha: UnitValue or float or bool
+            Target Twiss parameters; give both or neither (warns if only one)
+        n_emit: UnitValue or float or bool
+            Target normalised emittance; False keeps the beam's own
         """
         if all([beta is not None and alpha is not None and beta is not False and alpha is not False]):
-            y, yp = self.perform_transformation(self.y, self.yp, beta, alpha, nEmit)
+            y, yp = self.perform_transformation(self.y, self.yp, beta, alpha, n_emit)
             self.y = UnitValue(y, "m")
 
             cpz = self.cp / np.sqrt(self.xp**2 + yp**2 + 1)
@@ -985,6 +609,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         else:
             warnings.warn("Both beta and alpha must be provided to rematch")
 
+    @deprecated_kwargs(nEmit="n_emit")
     def perform_transformation_peak_i_slice(
         self,
         xslice: UnitValue | np.ndarray,
@@ -993,38 +618,31 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         xp: UnitValue | np.ndarray,
         beta: UnitValue | float = None,
         alpha: UnitValue | float = None,
-        nEmit: UnitValue | float = None,
+        n_emit: UnitValue | float = None,
     ) -> tuple:
         """
-        Transform the arrays provided with respect to the Twiss and emittance functions given,
-        or match the arrays with respect to their values at a given slice.
+        As :meth:`perform_transformation`, but with the starting Twiss and emittance taken from one slice.
 
         Parameters
         ----------
-        xslice: :class:`~simba.Modules.units.UnitValue` or np.ndarray
-            The first array at a given slice
-        xpslice: :class:`~simba.Modules.units.UnitValue` or np.ndarray
-            The second array at a given slice
-        x: :class:`~simba.Modules.units.UnitValue` or np.ndarray
-            The first array
-        xp: :class:`~simba.Modules.units.UnitValue` or np.ndarray
-            The second array
-        beta: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The beta function to transform the arrays; if `False`, use :func:`~compute_correlations`
-        alpha: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The alpha function to transform the arrays; if `False`, use :func:`~compute_correlations`
-        nEmit: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The emittance to transform the arrays; if `False`, use :func:`~compute_correlations`
+        xslice, xpslice: UnitValue or np.ndarray
+            Position and angle of the reference slice
+        x, xp: UnitValue or np.ndarray
+            Position and angle of the whole beam
+        beta, alpha: UnitValue or float, optional
+            Target Twiss parameters; None keeps the slice's own
+        n_emit: UnitValue or float or bool, optional
+            Target normalised emittance; False keeps the slice's own
 
         Returns
         -------
         tuple
-            The transformed arrays
+            The transformed (x, xp)
         """
         p = self.cp
-        pAve = np.mean(p)
+        p_ave = np.mean(p)
         gamma = np.mean(self.gamma)
-        p = p / pAve - 1
+        p = p / p_ave - 1
         eta1, etap1, _ = self.twiss.calculate_etax()
         x -= p * eta1
         xp -= p * etap1
@@ -1039,8 +657,8 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         R12 = 0
         R21 = (alpha1 - alpha2) / np.sqrt(beta1 * beta2)
         R22 = beta1 / np.sqrt(beta1 * beta2)
-        if nEmit is not False:
-            factor = np.sqrt(nEmit / (emit * gamma))
+        if n_emit is not False:
+            factor = np.sqrt(n_emit / (emit * gamma))
             R11 *= factor
             R12 *= factor
             R22 *= factor
@@ -1051,33 +669,30 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         xp = R21 * x0 + R22 * xp0
         return x, xp
 
+    @deprecated_kwargs(nEmit="n_emit")
     def rematch_x_plane_peak_i_slice(
         self,
         beta=False,
         alpha=False,
-        nEmit=False,
+        n_emit=False,
     ) -> None:
         """
-        Rematch :attr:`~x` and :attr:`~xp` with respect to the Twiss and emittance functions given,
-        or their values at the peak current slice; see :func:`~perform_transformation_peak_i_slice`.
+        Rematch the horizontal plane so the peak-current slice has the given Twiss and emittance.
 
         Parameters
         ----------
-        beta: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The beta function to transform the arrays; if `False`, raise a warning
-        alpha: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The alpha function to transform the arrays; if `False`, raise a warning
-        nEmit: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The emittance to transform the arrays.
+        beta, alpha: UnitValue or float
+            Target Twiss parameters
+        n_emit: UnitValue or float or bool
+            Target normalised emittance; False keeps the slice's own
         """
-        peakIPosition = self.slice.slice_max_peak_current_slice
-        xslice = self.slice.slice_data(self.x)[peakIPosition]
-        xpslice = self.slice.slice_data(self.xp)[peakIPosition]
+        peak_i_position = self.slice.slice_max_peak_current_slice
+        xslice = self.slice.slice_data(self.x)[peak_i_position]
+        xpslice = self.slice.slice_data(self.xp)[peak_i_position]
         x, xp = self.perform_transformation_peak_i_slice(
-            xslice, xpslice, self.x, self.xp, beta, alpha, nEmit
+            xslice, xpslice, self.x, self.xp, beta, alpha, n_emit
         )
         self.x = UnitValue(x, "m")
-        # self.xp = xp
 
         cpz = self.cp / np.sqrt(xp**2 + self.yp**2 + 1)
         cpx = xp * cpz
@@ -1086,33 +701,30 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         self.py = UnitValue(cpy * self.q_over_c, "kg*m/s")
         self.pz = UnitValue(cpz * self.q_over_c, "kg*m/s")
 
+    @deprecated_kwargs(nEmit="n_emit")
     def rematch_y_plane_peak_i_slice(
         self,
         beta=False,
         alpha=False,
-        nEmit=False,
+        n_emit=False,
     ) -> None:
         """
-        Rematch :attr:`~y` and :attr:`~yp` with respect to the Twiss and emittance functions given,
-        or their values at the peak current slice; see :func:`~perform_transformation_peak_i_slice`.
+        Rematch the vertical plane so the peak-current slice has the given Twiss and emittance.
 
         Parameters
         ----------
-        beta: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The beta function to transform the arrays; if `False`, raise a warning
-        alpha: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The alpha function to transform the arrays; if `False`, raise a warning
-        nEmit: :class:`~simba.Modules.units.UnitValue` or float or bool
-            The emittance to transform the arrays.
+        beta, alpha: UnitValue or float
+            Target Twiss parameters
+        n_emit: UnitValue or float or bool
+            Target normalised emittance; False keeps the slice's own
         """
-        peakIPosition = self.slice.slice_max_peak_current_slice
-        yslice = self.slice.slice_data(self.y)[peakIPosition]
-        ypslice = self.slice.slice_data(self.yp)[peakIPosition]
+        peak_i_position = self.slice.slice_max_peak_current_slice
+        yslice = self.slice.slice_data(self.y)[peak_i_position]
+        ypslice = self.slice.slice_data(self.yp)[peak_i_position]
         y, yp = self.perform_transformation_peak_i_slice(
-            yslice, ypslice, self.y, self.yp, beta, alpha, nEmit
+            yslice, ypslice, self.y, self.yp, beta, alpha, n_emit
         )
         self.y = UnitValue(y, "m")
-        # self.yp = yp
 
         cpz = self.cp / np.sqrt(self.xp**2 + yp**2 + 1)
         cpx = self.xp * cpz

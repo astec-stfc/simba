@@ -60,7 +60,7 @@ Alternatively, one can set up :mod:`SIMBA` without this argument and set up the 
 
     fw.set_sim_codes_location(simcodes_location)
 
-These executables are then accessible to the ``run()`` function of the ``frameworkLattice`` object.
+These executables are then accessible to the ``run()`` function of the ``FrameworkLattice`` object.
 
 In ``simba/Executables.yaml`` the required structure is provided for this
 schema to work for different hardware architectures, either by the OS type or the computer name.
@@ -78,7 +78,7 @@ by passing the ``container_runtime`` argument to :mod:`SIMBA` on instantiation:
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
     directory = "/path/to/working_directory"
 
     fw = Framework(
@@ -92,7 +92,7 @@ passed via the ``simcodes`` argument (see :ref:`above <simcodes>`):
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
     directory = "/path/to/working_directory"
     simcodes_location = "/path/to/simcodes/folder"
 
@@ -117,7 +117,7 @@ image via the local Docker daemon instead of writing a ``.sif`` file to the ``si
 .. note::
    | ``container_runtime`` covers ASTRA, Elegant, CSRTrack, OPAL, and Genesis. **GPT is not included**,
      as it is proprietary and requires a license; it must be installed locally (see
-     :func:`~simba.Codes.Executables.Executables.define_gpt_command`) and run with ``GPTLICENSE`` set.
+     :func:`~simba.codes.executables.Executables.define_gpt_command`) and run with ``GPTLICENSE`` set.
    | The python-based codes (Ocelot, Xsuite, Cheetah, Wake-T) run in-process and are unaffected by
      ``container_runtime`` - install them locally via the ``simcodes`` extra regardless.
 
@@ -179,7 +179,5 @@ This will then allow :mod:`SIMBA` to call the correct version of ``ELEGANT``.
 Citing the codes used
 ---------------------
 
-Please consider citing the code(s) used if any work performed with :mod:`SIMBA` leads to a publication:
-
-.. bibliography::
-   :style: unsrt
+Please consider citing the code(s) used if any work performed with :mod:`SIMBA` leads to a
+publication. The citations above resolve against the :ref:`reference list <references>`.

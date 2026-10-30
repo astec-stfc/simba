@@ -1,5 +1,5 @@
 """
-Sanity checks for :func:`simba.Modules.rf_focusing.tw1_focusing_matrix`, the
+Sanity checks for :func:`simba.modules.rf_focusing.tw1_focusing_matrix`, the
 travelling-wave RF focusing model (matching ELEGANT's BODY_FOCUS_MODEL=TW1),
 shared by the MAD-X and Ocelot backends.
 
