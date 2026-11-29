@@ -1158,8 +1158,6 @@ class ocelotLattice(frameworkLattice):
             csr.sigma_min = self.sigmamin_csr
             csr.traj_step = self.csr_traj_step
             csr.apply_step = self.csr_apply_step
-            # the design energy where it starts [GeV]: Ocelot needs it for the trajectory
-            # through an undulator in the region, and takes beta = 1 without it
             csr.energy = float(self.pin.E) + sum(
                 e.v * np.cos(e.phi * np.pi / 180.0)
                 for e in sequence[: sequence.index(start)] if isinstance(e, Cavity)
