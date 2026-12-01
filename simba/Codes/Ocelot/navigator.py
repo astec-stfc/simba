@@ -5,6 +5,9 @@ Ocelot's ``MagneticLattice.totalLen`` is a property that sums every element's
 length each time it is read, and the ``Navigator`` reads it two or three times a
 step; between physics processes it also sums every length up to the current
 element, to find where that element ends.
+
+It also applies a kick at the lattice's end that Ocelot's tracking stops just
+short of.
 """
 
 from contextlib import contextmanager
@@ -69,6 +72,13 @@ class PassNavigator(Navigator):
     def add_physics_processes(self, processes, elem1s, elem2s) -> None:
         with lattice_pass(self.lat):
             super().add_physics_processes(processes, elem1s, elem2s)
+
+    def get_next_step(self):
+        yield from super().get_next_step()
+        kicks = list(self.process_table.kick_proc_list)
+        if kicks and not self.kill_process:
+            self.remove_used_processes(kicks)
+            yield [], 0.0, kicks, np.zeros(len(kicks))
 
     def reset_position(self):
         with lattice_pass(self.lat):

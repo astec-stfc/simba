@@ -119,6 +119,38 @@ def test_the_lattice_is_restored_when_a_pass_fails():
     assert type(lat) is MagneticLattice
 
 
+@pytest.mark.parametrize(
+    "sequence, unit_step, step",
+    [
+        # ten steps of 0.1 stop 1e-16 m short of 1.0: inside Ocelot's 1e-10 m, before the kick
+        (lambda: [Drift(l=1.0, eid="D"), Marker(eid="END")], 0.1, 1),
+        # a drift under 1e-10 m before the end
+        (lambda: [Drift(l=1.0, eid="D"), Drift(l=7.5e-11, eid="S"), Marker(eid="END")], 1, None),
+    ],
+    ids=["rounded-short", "sliver-drift"],
+)
+def test_a_kick_at_the_end_is_applied(sequence, unit_step, step):
+    """simba saves each section's beam with a kick at its last element."""
+
+    def saves(navigator_class):
+        seq = sequence()
+        lat = MagneticLattice(seq)
+        navi = navigator_class(lat, unit_step=unit_step)
+        processes, starts, stops = [Recorder("save")], [seq[-1]], [seq[-1]]
+        if step:
+            processes.append(Recorder("range", step))
+            starts.append(seq[0])
+            stops.append(seq[-1])
+        navi.add_physics_processes(processes, starts, stops)
+        Recorder.log = []
+        _, p = track(lat, beam(), navi=navi, print_progress=False, calc_tws=False)
+        assert p.s == pytest.approx(lat.totalLen, abs=1e-10)
+        return [name for name, *_ in Recorder.log].count("save")
+
+    assert saves(Navigator) == 0
+    assert saves(PassNavigator) == 1
+
+
 def test_a_reset_rebuilds_the_element_ends():
     lat = lattice(cells=2)
     navi = PassNavigator(lat)
