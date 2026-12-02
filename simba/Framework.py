@@ -257,6 +257,11 @@ class Framework(BaseModel):
     """Container runtime for the codes; if None, executables are looked for locally; ``auto`` runs each code locally
     if it is found and otherwise in the container (Docker, else Apptainer)."""
 
+    fetch_codes: bool = False
+    """With :attr:`container_runtime`, download ASTRA and CSRTrack from DESY into the SimCodes directory the first time a
+    run needs them and they are not there (the image cannot carry them). Setting it accepts DESY's terms for them:
+    free of charge for non-commercial and non-military use only, and not to be passed on to third parties."""
+
     executables: exes.Executables | None = None
     """Commands for running the simulation codes."""
 
@@ -277,12 +282,15 @@ class Framework(BaseModel):
             "astra_use_wsl": astra_use_wsl,
             "master_lattice": self.master_lattice,
             "container_runtime": self.container_runtime,
+            "fetch_codes": self.fetch_codes,
             "tangents": {},
             "resume_tangents": {},
         }
         self.setSubDirectory(self.directory)
         self.setMasterLatticeLocation(self.master_lattice)
         self.setSimCodesLocation(self.simcodes)
+        if self.fetch_codes and self.global_parameters["simcodes_location"] is None:
+            self.setSimCodesLocation(FETCHED_SIMCODES)  # where the downloads go, as `simba-codes fetch` puts them
         self.setupGeneratorDefaults(self.generator_defaults)
 
         self.executables = self.prepare_executables(location=self.container_runtime)

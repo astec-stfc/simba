@@ -13,6 +13,7 @@ from laura.models.diagnostic import DiagnosticElement
 
 from ...Framework_objects import frameworkLattice
 from ...FrameworkHelperFunctions import saveFile, gpt_environment
+from ..Executables import CONTAINER_RUNTIMES
 from ...Modules import Beams as rbf
 from ...Modules.constants import elementary_charge, electron_mass, speed_of_light
 from ...Modules.units import UnitValue
@@ -292,20 +293,23 @@ class gptLattice(frameworkLattice):
         def scan(lo, hi, dx):
             saveFile(base + "_crest.in", scan_text)
             saveFile(base + "_crest.mr", f"crestscan {lo} {hi} {dx}\n")
-            gpt = [_without_spaces(self.executables[self.code][0]), *self.executables[self.code][1:]]
-            mr = [gpt[0].replace("gpt", "mr")]
-            gdfa = [gpt[0].replace("gpt", "gdfa")]
+            gpt, mr, gdfa = self.gpt_inner(), self.gpt_tool("mr"), self.gpt_tool("gdfa")
             env = gpt_environment(self.global_parameters)
+            workdir = os.path.abspath(subdir)
             self.run_command(
-                mr + ["-o", self.objectname + "_crest_out.gdf",
-                      self.objectname + "_crest.mr"]
-                + gpt + [self.objectname + "_crest.in"],
+                self.executables.build_command(
+                    mr + ["-o", self.objectname + "_crest_out.gdf", self.objectname + "_crest.mr"]
+                    + gpt + [self.objectname + "_crest.in"],
+                    workdir,
+                ),
                 base + "_crest.log", cwd=subdir, env=env,
             )
             self.run_command(
-                gdfa + ["-o", self.objectname + "_crest_avg.gdf",
-                        self.objectname + "_crest_out.gdf",
-                        "crestscan", "avgG", "numpar"],
+                self.executables.build_command(
+                    gdfa + ["-o", self.objectname + "_crest_avg.gdf", self.objectname + "_crest_out.gdf",
+                            "crestscan", "avgG", "numpar"],
+                    workdir,
+                ),
                 base + "_crest_gdfa.log", cwd=subdir, env=env,
             )
             return self._read_crest_scan(base + "_crest_avg.gdf", z_eval)
@@ -426,6 +430,32 @@ class gptLattice(frameworkLattice):
                 ph, en = ph[keep], en[keep]
         return ph, en
 
+    def _gpt_split(self) -> tuple[list, int, int]:
+        """GPT's command, where gpt is in it, and where gpt's own arguments start less one: after the image, if
+        the command runs gpt in a docker container, else after gpt."""
+        cmd = self.executables[self.code]
+        i = next((k for k, c in enumerate(cmd) if isinstance(c, str)
+                  and os.path.basename(c).removesuffix(".exe") == "gpt"), 0)
+        image = getattr(self.executables, "settings", {}).get("docker", {}).get("image")
+        j = cmd.index(image) if cmd[0] == "docker" and image in cmd else i
+        return cmd, i, j
+
+    def gpt_tool(self, name: str) -> list:
+        """
+        The command for GPT's companion program ``name`` (``gdfa``, ``mr``), next to gpt and run as gpt is: natively,
+        or in the container (where the user's GPT is mounted), without gpt's own arguments.
+        """
+        cmd, i, j = self._gpt_split()
+        program = cmd[i]
+        base = os.path.basename(program)
+        return cmd[:i] + [program[: len(program) - len(base)] + base.replace("gpt", name)] + cmd[i + 1: j + 1]
+
+    def gpt_inner(self) -> list:
+        """gpt and its arguments, as a companion program run by :meth:`gpt_tool` sees them (``mr`` runs gpt)."""
+        cmd, i, j = self._gpt_split()
+        program = cmd[i] if cmd[0] in CONTAINER_RUNTIMES else _without_spaces(cmd[i])
+        return [program, *cmd[j + 1:]]
+
     def preProcess(self) -> None:
         """Convert the input beam to GDF via :meth:`hdf5_to_gdf`."""
         super().preProcess()
@@ -458,7 +488,7 @@ class gptLattice(frameworkLattice):
             else "/opt/GPT3.3.6/lib/"
         )
         post_command = (
-            [self.executables[self.code][0].replace("gpt", "gdfa")]
+            self.gpt_tool("gdfa")
             + ["-o", self.objectname + "_emit.gdf"]
             + [self.objectname + "_out.gdf"]
             + [
@@ -492,7 +522,7 @@ class gptLattice(frameworkLattice):
             ]
         )
         post_command_t = (
-            [self.executables[self.code][0].replace("gpt", "gdfa")]
+            self.gpt_tool("gdfa")
             + ["-o", self.objectname + "_emitt.gdf"]
             + [self.objectname + "_out.gdf"]
             + [
@@ -530,7 +560,7 @@ class gptLattice(frameworkLattice):
             ]
         )
         post_command_traj = (
-            [self.executables[self.code][0].replace("gpt", "gdfa")]
+            self.gpt_tool("gdfa")
             + ["-o", self.objectname + "traj.gdf"]
             + [self.objectname + "_out.gdf"]
             + ["time", "Q", "avgx", "avgy", "avgz"]
@@ -554,9 +584,10 @@ class gptLattice(frameworkLattice):
                 batfile.write(output)
         subdir = self.global_parameters["master_subdir"]
         log = os.path.abspath(f"{subdir}/{self.objectname}")
-        self.run_command(main_command, log + ".log", cwd=subdir, env=my_env)
+        workdir = os.path.abspath(subdir)
+        self.run_command(self.executables.build_command(main_command, workdir), log + ".log", cwd=subdir, env=my_env)
         for command in (post_command, post_command_t, post_command_traj):
-            self.run_command(command, log + "_gdfa.log", cwd=subdir)
+            self.run_command(self.executables.build_command(command, workdir), log + "_gdfa.log", cwd=subdir)
 
     def postProcess(self) -> None:
         """Write the beam at each screen and the end from the GPT output, via :meth:`gdf_to_hdf5`."""

@@ -63,6 +63,32 @@ def resolve_on_path(cmd, name: str):
     return cmd
 
 
+IMAGE_CODES = "/simba-codes/"
+"""Where the simcodes images take the codes they cannot carry (ASTRA, CSRTrack, GPT), mounted from the SimCodes directory."""
+
+
+def host_mounts(cmd) -> list[tuple[str, str]]:
+    """``(host path, path in the container)`` of every ``--mount type=bind`` and ``--bind``/``-v`` of a container command."""
+    mounts = []
+    for flag, spec in zip(cmd, cmd[1:]):
+        if not isinstance(spec, str):
+            continue
+        if flag == "--mount":
+            fields = dict(f.split("=", 1) for f in spec.split(",") if "=" in f)
+            if fields.get("type") == "bind":
+                mounts.append((fields.get("src", fields.get("source", "")), fields.get("dst", fields.get("target", ""))))
+        elif flag in ("--bind", "-B", "-v", "--volume"):
+            for one in spec.split(","):
+                src, _, rest = one.partition(":")
+                mounts.append((src, rest.partition(":")[0] or src))
+    return mounts
+
+
+def missing_codes(cmd) -> list[str]:
+    """The SimCodes directories a container command mounts (on :data:`IMAGE_CODES`) that are not on this machine."""
+    return [src for src, dst in host_mounts(cmd) if dst.startswith(IMAGE_CODES) and not os.path.isdir(src)]
+
+
 def available_runtime() -> str | None:
     """The container runtime ``container_runtime="auto"`` uses: Docker if its daemon answers, else Apptainer."""
     if which("docker"):
@@ -73,7 +99,7 @@ def available_runtime() -> str | None:
             pass
     return "apptainer" if which("apptainer") else None
 
-def default_sif_path(filename: str = "simcodes-apptainer_v0.3.sif") -> str:  # tag as in Executables.yaml
+def default_sif_path(filename: str = "simcodes-apptainer_v0.4.sif") -> str:  # tag as in Executables.yaml
     system = platform.system()
     if system == "Linux":
         return os.path.join(os.path.expanduser("~"), ".local", "share", "apptainer", filename)
@@ -232,8 +258,10 @@ class executable:
     def _substitute_simcodes(self, param):
         if isinstance(param, list):
             return [self._substitute_simcodes(s) for s in param]
-        else:
-            return param.replace("$simcodes$", self.settings["sim_codes_location"])
+        location = self.settings["sim_codes_location"]
+        if IMAGE_CODES in param:  # a mount of the SimCodes directory into an image: the runtimes want an absolute path
+            location = os.path.abspath(location)
+        return param.replace("$simcodes$", location)
 
     def _substitute_ncpu(self, param):
         if isinstance(param, list):
@@ -342,8 +370,14 @@ class Executables:
             cmd = exe.executable
             if isinstance(cmd, list) and cmd and cmd[0] in CONTAINER_RUNTIMES:
                 route = cmd[0]
-                image_last = cmd[-1] == self.settings.get("docker", {}).get("image") and "--entrypoint" in cmd
-                program = cmd[cmd.index("--entrypoint") + 1] if image_last else cmd[-1]
+                image = self.settings.get("docker", {}).get("image")
+                anchor = next((i for i, c in enumerate(cmd) if c == image or str(c).endswith(".sif")), len(cmd) - 1)
+                after = [c for c in cmd[anchor + 1:] if isinstance(c, str) and c.startswith("/")]
+                program = after[-1] if after else cmd[cmd.index("--entrypoint") + 1] if "--entrypoint" in cmd else cmd[-1]
+                missing = missing_codes(cmd)
+                if missing:
+                    route = "not found"
+                    program = f"{program} (in the image only if mounted from {', '.join(missing)})"
             else:
                 route = "native" if exe.found else "not found"
                 program = cmd[_program_index(cmd)] if isinstance(cmd, list) and cmd else cmd
@@ -379,6 +413,20 @@ class Executables:
         """
         if self.runtime is None:
             return cmd
+        missing = missing_codes(cmd) if cmd and cmd[0] in CONTAINER_RUNTIMES else []
+        fetchable = [src for src in missing if os.path.basename(src) in ("ASTRA", "CSRTrack")]
+        if fetchable and self.global_parameters.get("fetch_codes"):
+            from .fetch_codes import fetch_codes
+            for src in fetchable:  # Framework(fetch_codes=True): the user has accepted DESY's terms
+                fetch_codes(os.path.dirname(src), rftrack=False, codes=[os.path.basename(src)])
+            missing = missing_codes(cmd)
+        if missing:
+            raise FileNotFoundError(
+                f"{', '.join(missing)} not found. ASTRA, CSRTrack and GPT are not in the simcodes image (their licences "
+                "do not allow it), so SIMBA mounts your own copies from the SimCodes directory (`simcodes` or $SIMCODES): "
+                "put them there. `simba-codes fetch`, or Framework(fetch_codes=True), downloads ASTRA and CSRTrack from "
+                "DESY, accepting DESY's terms for them; GPT comes from Pulsar Physics with its licence."
+            )
         if cmd and cmd[0] == self.runtime and not self._image_ready:
             self._ensure_image(self.runtime)
         return [
@@ -529,12 +577,11 @@ def main(argv=None) -> None:
         "--simcodes", default=os.environ.get("SIMCODES") or FETCHED_SIMCODES,
         help=f"where to put ASTRA and CSRTrack (default: $SIMCODES, else {FETCHED_SIMCODES})",
     )
-    fetch.add_argument("--no-desy", action="store_true", help="take the simcodes-docker copies without trying DESY")
     fetch.add_argument("--no-rftrack", action="store_true", help="do not pip-install RF-Track")
     args = parser.parse_args(argv)
 
     if args.command == "fetch":
-        fetch_codes(args.simcodes, desy=not args.no_desy, rftrack=not args.no_rftrack)
+        fetch_codes(args.simcodes, rftrack=not args.no_rftrack)
         return
     simcodes = args.simcodes or (FETCHED_SIMCODES if os.path.isdir(FETCHED_SIMCODES) else None)
     simcodes = os.path.join(os.path.abspath(simcodes), "") if simcodes else None

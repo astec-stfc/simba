@@ -9,12 +9,23 @@ from simba.Codes.Executables import Executables
 def test_docker_runtime_resolves_full_command(tmp_path):
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "docker"})
     assert ex.astra[0] == "docker"
-    assert "/simcodes/Astra-serial/Astra" in ex.astra
+    # ASTRA, CSRTrack and GPT are not in the image: the user's copies are mounted from the SimCodes directory
+    assert "/simba-codes/ASTRA/Astra" in ex.astra
+    assert f"type=bind,src={tmp_path}/ASTRA,dst=/simba-codes/ASTRA,readonly" in ex.astra
     assert "/simcodes/elegant/bin/Linux-x86_64/elegant" in ex.elegant
-    assert "/simcodes/CSRTrack-serial/csrtrack_1.204_Linux_x86_64_serial" in ex.csrtrack
+    assert "/simba-codes/CSRTrack/csrtrack_1.204_Linux_x86_64_serial" in ex.csrtrack
+    assert f"type=bind,src={tmp_path}/GPT,dst=/simba-codes/GPT,readonly" in ex.gpt
+    assert ex.gpt[ex.gpt.index("-e") + 1] == "GPTLICENSE"
     assert "/simcodes/OPAL-install/bin/opal" in ex.opalExecutable.executable
     assert "/simcodes/Genesis/genesis4" in ex.genesisExecutable.executable
     assert ex.astra[-1] == ex.settings["docker"]["image"]
+    # OPAL and Genesis on `ncpu` MPI processes, each with its own MPI, with room for MPI's shared memory
+    ex.define_opal_command(ncpu=4, override_location="docker")
+    ex.define_genesis_command(ncpu=4, override_location="docker")
+    assert ex.opal[ex.opal.index("--entrypoint") + 1] == "/simcodes/openmpi-4.0.3-install/bin/mpirun"
+    assert ex.genesis[ex.genesis.index("--entrypoint") + 1] == "/opt/conda/bin/mpirun"
+    for cmd in (ex.opal, ex.genesis):
+        assert cmd[cmd.index("-np") + 1] == "4" and cmd[cmd.index("--shm-size") + 1] == "1g"
     # runs as the host user, not root, so output files stay writable on the host -
     # but POSIX uid:gid has no Windows equivalent, so `--user` is dropped there
     if hasattr(os, "getuid"):
@@ -30,7 +41,9 @@ def test_docker_runtime_resolves_full_command(tmp_path):
 def test_apptainer_runtime_resolves_full_command(tmp_path):
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "apptainer"})
     assert ex.astra[0] == "apptainer"
-    assert ex.astra[-1] == "/simcodes/Astra-serial/Astra"
+    assert ex.astra[-1] == "/simba-codes/ASTRA/Astra"
+    assert f"{tmp_path}/ASTRA:/simba-codes/ASTRA:ro" in ex.astra
+    assert ex.gpt[-3:] == ["/simba-codes/GPT/bin/gpt", "-j", "1"]
     assert ex.opalExecutable.executable[-1] == "/simcodes/OPAL-install/bin/opal"
     assert ex.genesisExecutable.executable[-1] == "/simcodes/Genesis/genesis4"
 
@@ -125,8 +138,9 @@ def test_auto_runtime_runs_only_missing_codes_in_the_container(tmp_path, monkeyp
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "auto"})
     assert ex.elegant == ["elegant"] and ex.elegantExecutable.found
     assert ex.astra[0] == "docker"
-    assert ex.gpt[0] != "docker"  # not in the image
+    assert ex.gpt[0] == "docker"  # the user's GPT, mounted from the SimCodes directory
     assert pulled == []  # not until a code needs it
+    (tmp_path / "ASTRA").mkdir()
     cmd = ex.build_command(ex.astra, str(tmp_path))
     assert f"{tmp_path}:/workdir" in cmd and pulled == ["docker"]
     ex.build_command(ex.genesis, str(tmp_path))
@@ -235,3 +249,41 @@ def test_elegant_gets_rpn_definitions_unless_they_are_set(preset):
         env=env, capture_output=True, text=True, check=True,
     ).stdout.strip()
     assert seen == (preset or DEFNS_RPN)
+
+
+@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
+def test_codes_not_in_the_image_must_be_in_the_simcodes_directory(tmp_path):
+    """ASTRA, CSRTrack and GPT run in the container only from the user's own copies: a clear error, and `simba-codes
+    check` says so, when they are not there; a relative SimCodes directory is mounted by its absolute path."""
+    ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "docker"})
+    with pytest.raises(FileNotFoundError, match="simba-codes fetch"):
+        ex.build_command(ex.astra, str(tmp_path))
+    routes = {code: (route, program) for code, route, program in ex.routes()}
+    assert routes["astra"][0] == "not found" and str(tmp_path / "ASTRA") in routes["astra"][1]
+    assert routes["Pelegant" if "Pelegant" in routes else "elegant"][0] == "docker"
+    (tmp_path / "ASTRA").mkdir()
+    assert f"{tmp_path}:/workdir" in ex.build_command(ex.astra, str(tmp_path))
+    assert {code: route for code, route, _ in ex.routes()}["astra"] == "docker"
+    relative = Executables({"simcodes_location": os.path.relpath(tmp_path), "container_runtime": "docker"})
+    assert f"type=bind,src={tmp_path}/ASTRA,dst=/simba-codes/ASTRA,readonly" in relative.astra
+
+
+def test_fetch_codes_downloads_the_missing_desy_codes_only(tmp_path, monkeypatch):
+    """Framework(fetch_codes=True) accepts DESY's terms: a missing ASTRA or CSRTrack is fetched into the SimCodes
+    directory before it is mounted; GPT cannot be fetched, and without the flag nothing is downloaded."""
+    fetched = []
+    def fake_fetch(simcodes, rftrack, codes):
+        fetched.append((simcodes, rftrack, codes))
+        for code in codes:
+            os.makedirs(os.path.join(simcodes, code))
+    monkeypatch.setattr("simba.Codes.fetch_codes.fetch_codes", fake_fetch)
+    off = Executables({"simcodes_location": str(tmp_path), "container_runtime": "docker"})
+    with pytest.raises(FileNotFoundError, match=r"fetch_codes=True"):
+        off.build_command(off.astra, str(tmp_path))
+    assert fetched == []
+    ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "docker", "fetch_codes": True})
+    assert f"{tmp_path}:/workdir" in ex.build_command(ex.astra, str(tmp_path))
+    assert fetched == [(str(tmp_path), False, ["ASTRA"])]
+    with pytest.raises(FileNotFoundError, match="GPT"):
+        ex.build_command(ex.gpt, str(tmp_path))
+    assert len(fetched) == 1

@@ -147,11 +147,30 @@ ASTRA (with its generator) and the serial CSRTrack are single Linux x86-64 binar
 RF-Track is pip-installed into the Python running ``simba-codes`` (on any platform), unless it is already installed;
 ``--no-rftrack`` skips it. ASTRA and CSRTrack go to ``$SIMCODES``, or ``~/.local/share/simba/simcodes`` (``--simcodes`` gives another directory), in the
 layout :mod:`SIMBA` expects, and :mod:`SIMBA` looks in ``~/.local/share/simba/simcodes`` when no other SimCodes
-directory is given or found. Each file is taken from DESY if DESY still serves the version :mod:`SIMBA` knows, and
-otherwise (DESY's pages are down at times) from the copy kept in
-`simcodes-docker <https://github.com/astec-stfc/simcodes-docker/tree/main/vendor/desy>`__; either way it is kept only if
-its sha256 matches. A file that is already there is never replaced. On macOS and Windows use a container runtime
-for ASTRA and CSRTrack instead.
+directory is given or found. Both come from DESY's pages and only from there: DESY allows their free non-commercial
+use but not passing them on, so neither :mod:`SIMBA` nor the simcodes images carry copies. DESY's pages are down at
+times; then run ``simba-codes fetch`` again later, or copy the binaries into the SimCodes directory yourself. A file
+DESY serves in a version other than the one :mod:`SIMBA` is tested with is kept, with a message, and a file that is
+already there is never replaced. On macOS and Windows, run ASTRA and CSRTrack with a container runtime (they are
+Linux binaries, mounted into the container from the SimCodes directory; see :ref:`below <simcodes-image-contents>`).
+
+By downloading ASTRA and CSRTrack you agree to DESY's terms for them: free of charge for non-commercial and
+non-military use only, and not to be passed on (`ASTRA <https://www.desy.de/~mpyflo/>`_,
+`CSRTrack <https://www.desy.de/xfel-beam/csrtrack/>`_). ``simba-codes fetch`` prints them before downloading.
+
+:mod:`SIMBA` can also fetch them when it first needs them, if you ask it to:
+
+.. code-block:: python
+
+    framework = Framework(
+        container_runtime="docker",
+        fetch_codes=True,  # I accept DESY's terms for ASTRA and CSRTrack
+    )
+
+With ``fetch_codes=True``, running ASTRA or CSRTrack through ``container_runtime`` downloads whichever is missing
+into the SimCodes directory (``~/.local/share/simba/simcodes`` if none is given or found), printing DESY's terms
+first, and mounts it from there. Nothing is downloaded unless you set it; the default is ``False``. GPT cannot be
+fetched.
 
 .. _conda-forge:
 
@@ -207,7 +226,7 @@ by passing the ``container_runtime`` argument to :mod:`SIMBA` on instantiation:
     )
 
 When ``container_runtime="apptainer"`` is used, :mod:`SIMBA` looks for a ``.sif`` image file at
-``<simcodes>/Apptainer/simcodes-apptainer_v0.3.sif``, where ``<simcodes>`` is the directory
+``<simcodes>/Apptainer/simcodes-apptainer_v0.4.sif``, where ``<simcodes>`` is the directory
 passed via the ``simcodes`` argument (see :ref:`above <simcodes>`):
 
 .. code-block:: python
@@ -227,11 +246,11 @@ If ``simcodes`` is not provided, the ``.sif`` file defaults to a per-OS cache lo
 
 If the ``.sif`` file is not already present at that location, :mod:`SIMBA` creates the containing
 directory (if necessary) and pulls the image from the registry defined in ``simba/Executables.yaml``
-(``ghcr.io/astec-stfc/simcodes-apptainer:v0.3`` by default) the first time :mod:`SIMBA` is
+(``ghcr.io/astec-stfc/simcodes-apptainer:v0.4`` by default) the first time :mod:`SIMBA` is
 instantiated with ``container_runtime="apptainer"``. This image is about 2 GB, so the initial pull
 can take some time; subsequent instantiations detect the existing ``.sif`` file and skip the pull.
 
-``container_runtime="docker"`` works analogously, pulling the ``ghcr.io/astec-stfc/simcodes-docker:v0.3``
+``container_runtime="docker"`` works analogously, pulling the ``ghcr.io/astec-stfc/simcodes-docker:v0.4``
 image via the local Docker daemon instead of writing a ``.sif`` file to the ``simcodes`` directory.
 
 The images are pinned to a release of `simcodes-docker <https://github.com/astec-stfc/simcodes-docker>`__.
@@ -247,8 +266,8 @@ With ``container_runtime="auto"``, each code runs natively if :mod:`SIMBA` finds
 :ref:`above <finding-the-codes>`), and otherwise in the container, with Docker if its daemon answers and else with
 Apptainer. The image is pulled the first time a code needs it, not when :mod:`SIMBA` starts, so a machine with every
 code it uses installed never pulls it. With the :ref:`conda-forge environment <conda-forge>`, for example, Elegant
-and Genesis run natively and ASTRA, CSRTrack and OPAL in the container. Codes that are not in the image (GPT,
-BDSIM) are always looked for natively.
+and Genesis run natively and ASTRA, CSRTrack and OPAL in the container. BDSIM, which is not in the image, is always
+looked for natively.
 
 .. _simcodes-image-contents:
 
@@ -260,6 +279,13 @@ codes run inside :mod:`SIMBA`'s own Python process, so with ``container_runtime`
 Python, whatever the image holds; the image's copies are only used when :mod:`SIMBA` itself runs inside the
 image (see :ref:`below <simba-inside-image>`).
 
+ASTRA, CSRTrack and GPT are not in the image, as their licences do not allow it to carry them. They still run through
+``container_runtime``: :mod:`SIMBA` mounts your own copies, from ``<simcodes>/ASTRA``, ``<simcodes>/CSRTrack`` and
+``<simcodes>/GPT`` (the layout of the ``posix`` section, with ``<simcodes>`` as :ref:`above <simcodes>`), into the
+container, read-only, and passes ``GPTLICENSE`` on to GPT. ``simba-codes fetch``, or ``Framework(fetch_codes=True)``, downloads ASTRA
+and CSRTrack from DESY, accepting DESY's terms for them (see :ref:`above <fetch-codes>`); GPT comes from Pulsar Physics with its licence. ``simba-codes check`` shows
+a code whose copy is missing as ``not found``, and running it says where to put it.
+
 .. list-table::
    :header-rows: 1
    :widths: 22 18 60
@@ -267,10 +293,16 @@ image (see :ref:`below <simba-inside-image>`).
    * - Code
      - In the image
      - Notes
-   * - ASTRA, Elegant, CSRTrack, OPAL, Genesis
+   * - Elegant, OPAL, Genesis
      - yes
-     - run through ``container_runtime``. ASTRA and CSRTrack are the serial builds; Pelegant runs on MPICH's
-       ``mpiexec``.
+     - run through ``container_runtime``. Pelegant, OPAL and Genesis run on ``ncpu`` MPI processes on the one
+       machine (e.g. ``framework.executables.define_opal_command(ncpu=8, override_location="docker")``), each with
+       the MPI it was built against.
+   * - ASTRA, CSRTrack, GPT
+     - no (since v0.4)
+     - their licences do not allow redistributing them: they run through ``container_runtime`` from your own
+       copies, mounted from the SimCodes directory (above). ASTRA and CSRTrack are the serial builds; the image has
+       the libraries they need.
    * - Ptarmigan, HiPACE++
      - since v0.3
      - run through ``container_runtime``. Ptarmigan is serial (with
@@ -279,22 +311,24 @@ image (see :ref:`below <simba-inside-image>`).
      - yes
      - Tao runs in-process through ``pytao``, so not through ``container_runtime``: install Bmad and ``pytao``
        on the host (conda-forge). The image's ``long_term_tracking`` is not used by :mod:`SIMBA`.
-   * - Ocelot, Xsuite, Cheetah, Wake-T, MAD-X (cpymad)
+   * - Ocelot, Xsuite, Cheetah, Wake-T
      - yes
      - in-process: install them on the host with the ``simcodes`` extra. The image has the versions its
        :mod:`SIMBA` release asks for, with the CPU build of ``torch``.
+   * - MAD-X (cpymad)
+     - no (since v0.4)
+     - in-process: the ``simcodes`` extra installs ``cpymad`` on the host. ``cpymad`` has MAD-X built in, and
+       CERN's licence for MAD-X does not allow passing it on, so the image does not carry it; to run
+       :mod:`SIMBA` inside the image with MAD-X, see :ref:`below <simba-inside-image>`.
    * - ImpactX, FBPIC, Slipstream
      - since v0.3
      - in-process: install them on the host. In the image, ImpactX is the conda-forge build without MPI and
        FBPIC runs on the CPU.
-   * - GPT
-     - no
-     - proprietary and licensed: install it locally (see
-       :func:`~simba.Codes.Executables.Executables.define_gpt_command`) and run with ``GPTLICENSE`` set.
    * - RF-Track
      - no
      - its CERN licence allows free use but not redistribution: ``pip install RF-Track`` (or the ``rftrack``
-       extra, or ``simba-codes fetch``), on the host or in the image.
+       extra, or ``simba-codes fetch``) on the host; for :mod:`SIMBA` inside the image, see
+       :ref:`below <simba-inside-image>`.
    * - BDSIM
      - no
      - it needs Geant4 and ROOT, which would make the image several GB larger: install it locally
@@ -320,6 +354,19 @@ image, ``SIMCODES=/simba-codes`` holds the codes in the layout of the ``posix`` 
     import simba.Framework as fw
 
     framework = fw.Framework(directory="/path/to/working_directory", simcodes=os.environ["SIMCODES"])
+
+The codes the image does not carry are mounted into it: ASTRA, CSRTrack and GPT on the empty ``/simba-codes/ASTRA``,
+``/simba-codes/CSRTrack`` and ``/simba-codes/GPT``, and MAD-X (``cpymad``) and RF-Track, installed with the image's own
+``pip`` into a directory of yours, on ``/simba-codes/python``, which is on the image's Python path after its own
+packages:
+
+.. code-block:: bash
+
+    mkdir ~/simba-python
+    docker run --rm --user "$(id -u):$(id -g)" -v ~/simba-python:/simba-codes/python IMAGE \
+        -c 'pip install --no-cache-dir --no-deps --target /simba-codes/python cpymad RF_Track'
+    docker run -e GPTLICENSE -v ~/simcodes/ASTRA:/simba-codes/ASTRA:ro -v ~/simcodes/GPT:/simba-codes/GPT:ro \
+        -v ~/simba-python:/simba-codes/python:ro ... IMAGE
 
 .. _windows-wsl:
 
