@@ -2,6 +2,8 @@ name: Conda and pixi environments
 
 # environment.yml and pixi.toml, with the codes from conda-forge and ASTRA/CSRTrack from `simba-codes fetch`:
 # the unit tests then run those codes natively instead of skipping them.
+# The fetch steps are commented out while DESY's ASTRA/CSRTrack pages are down (their tests are local_only meanwhile);
+# uncomment them when the pages are back.
 on:
   pull_request:
     branches: [main]
@@ -32,7 +34,7 @@ jobs:
           pixi-version: v0.84.2
           locked: true  # fail if pixi.lock is out of date with pixi.toml
 
-      - run: pixi run fetch
+      # - run: pixi run fetch
       - run: pixi run check
       - run: pixi run test -v
 
@@ -66,6 +68,6 @@ jobs:
             pip install "laura-accelerator @ git+$laura@$branch"
           fi
 
-      - run: simba-codes fetch
+      # - run: simba-codes fetch
       - run: simba-codes check
       - run: pytest unit_tests -v -m "not needs_container"

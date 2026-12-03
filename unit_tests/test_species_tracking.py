@@ -25,7 +25,7 @@ CODES = [
     pytest.param("xsuite", marks=pytest.mark.skipif(
         importlib.util.find_spec("xtrack") is None, reason="xtrack not installed")),
     pytest.param("bmad", marks=needs_bmad),
-    pytest.param("astra", marks=pytest.mark.needs_container),
+    pytest.param("astra", marks=[pytest.mark.needs_container, pytest.mark.local_only]),
     pytest.param("gpt", marks=pytest.mark.skipif(
         "GPTLICENSE" not in os.environ, reason="requires a local GPT install and GPTLICENSE env var")),
 ]

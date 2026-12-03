@@ -23,7 +23,7 @@ import pytest
 import simba.Framework as fw
 import simba.Modules.Beams as rbf
 
-pytestmark = pytest.mark.needs_container
+pytestmark = [pytest.mark.needs_container, pytest.mark.local_only]  # the injector is ASTRA
 
 CODES = ("cheetah", "elegant", "madx", "ocelot")
 CSR_CODES = ("elegant", "ocelot")

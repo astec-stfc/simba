@@ -12,11 +12,12 @@ from laura.exporters.yaml_exporter import export_machine
 from helpers import skip_missing
 
 needs_container = pytest.mark.needs_container
+local_only = pytest.mark.local_only
 
 CODES = [
-    pytest.param("astra", "docker", id="astra", marks=needs_container),
+    pytest.param("astra", "docker", id="astra", marks=[needs_container, local_only]),
     pytest.param("elegant", "docker", id="elegant", marks=needs_container),
-    pytest.param("csrtrack", "docker", id="csrtrack", marks=needs_container),
+    pytest.param("csrtrack", "docker", id="csrtrack", marks=[needs_container, local_only]),
     pytest.param("ocelot", None, id="ocelot"),
     pytest.param("xsuite", None, id="xsuite"),
     pytest.param("cheetah", None, id="cheetah"),
@@ -137,7 +138,7 @@ def test_cheetah_auto_switches_to_second_order_for_a_large_energy_spread(tmp_pat
 
 @pytest.mark.parametrize("code,container_runtime", [
     ("ocelot", None), ("xsuite", None), ("cheetah", None),
-    pytest.param("astra", "docker", id="astra", marks=needs_container),
+    pytest.param("astra", "docker", id="astra", marks=[needs_container, local_only]),
 ])
 def test_output_timestamps(tmp_path, code, container_runtime, fodo_elements):
     """The bunch arrives L/(beta c) after it set off: Ocelot added the start z on top,
