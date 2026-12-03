@@ -12,11 +12,12 @@ from laura.exporters.yaml_exporter import export_machine
 from helpers import skip_missing
 
 needs_container = pytest.mark.needs_container
+local_only = pytest.mark.local_only
 
 CODES = [
-    pytest.param("astra", "docker", id="astra", marks=needs_container),
+    pytest.param("astra", "docker", id="astra", marks=[needs_container, local_only]),
     pytest.param("elegant", "docker", id="elegant", marks=needs_container),
-    pytest.param("csrtrack", "docker", id="csrtrack", marks=needs_container),
+    pytest.param("csrtrack", "docker", id="csrtrack", marks=[needs_container, local_only]),
     pytest.param("ocelot", None, id="ocelot"),
     pytest.param("xsuite", None, id="xsuite"),
     pytest.param("cheetah", None, id="cheetah"),
@@ -30,6 +31,10 @@ CODES = [
     pytest.param(
         "gpt", None, id="gpt",
         marks=pytest.mark.skipif("GPTLICENSE" not in os.environ, reason="requires a local GPT install and GPTLICENSE env var"),
+    ),
+    pytest.param(
+        "gpt", "docker", id="gpt-docker",
+        marks=[needs_container, pytest.mark.skipif("GPTLICENSE" not in os.environ, reason="requires GPTLICENSE")],
     ),
 ]
 
@@ -84,7 +89,12 @@ def _run_lattice(tmp_path, code, container_runtime, middle_elements, sigma_pz=1e
     )
     gen.write()
 
-    framework.track()
+    try:
+        framework.track()
+    except FileNotFoundError as error:  # ASTRA, CSRTrack, GPT: not in the image, and no copy of the user's to mount
+        if "simba-codes fetch" in str(error):
+            pytest.skip(str(error))
+        raise
     return framework
 
 
@@ -128,7 +138,7 @@ def test_cheetah_auto_switches_to_second_order_for_a_large_energy_spread(tmp_pat
 
 @pytest.mark.parametrize("code,container_runtime", [
     ("ocelot", None), ("xsuite", None), ("cheetah", None),
-    pytest.param("astra", "docker", id="astra", marks=needs_container),
+    pytest.param("astra", "docker", id="astra", marks=[needs_container, local_only]),
 ])
 def test_output_timestamps(tmp_path, code, container_runtime, fodo_elements):
     """The bunch arrives L/(beta c) after it set off: Ocelot added the start z on top,
@@ -195,9 +205,8 @@ def test_waket_tracks(tmp_path):
     assert os.path.isfile(output_file)
 
 
-@needs_container
-def test_genesis_tracks(tmp_path):
-    wiggler = Wiggler(
+def _wiggler():
+    return Wiggler(
         name="TEST-WIGGLER-01",
         machine_area="FODO",
         physical={"middle": {"x": 0.0, "y": 0.0, "z": 1.0}, "length": 1.968},
@@ -211,5 +220,23 @@ def test_genesis_tracks(tmp_path):
             "quadratic_roll_off_y": 0.5,
         },
     )
-    output_file = _track_lattice(tmp_path, "genesis", "docker", [wiggler])
+
+
+@needs_container
+def test_genesis_tracks(tmp_path):
+    output_file = _track_lattice(tmp_path, "genesis", "docker", [_wiggler()])
     assert os.path.isfile(output_file)
+
+
+@needs_container
+@pytest.mark.parametrize("code", ["opal", "genesis"])
+def test_mpi_in_the_container(tmp_path, monkeypatch, fodo_elements, code):
+    """OPAL and Genesis run on `ncpu` MPI processes in the container, each with the MPI it was built against."""
+    prepare = fw.Framework.prepare_executables
+    monkeypatch.setattr(
+        fw.Framework, "prepare_executables", lambda self, location=None, ncpu=1: prepare(self, location=location, ncpu=2)
+    )
+    framework = _run_lattice(tmp_path, code, "docker", fodo_elements if code == "opal" else [_wiggler()])
+    command = framework.executables[code]
+    assert command[command.index("-np") + 1] == "2"
+    assert os.path.isfile(os.path.join(framework.subdirectory, "M3.openpmd.hdf5"))

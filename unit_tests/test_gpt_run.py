@@ -17,14 +17,20 @@ def test_a_failed_gpt_run_says_why(tmp_path):
     gpt = tmp_path / "gpt"
     gpt.write_text("#!/bin/sh\necho 'T.in(6): Error: syntax error' >&2\nexit 1\n")
     gpt.chmod(gpt.stat().st_mode | stat.S_IEXEC)
+    class Executables(dict):  # no container runtime: build_command leaves a command as it is
+        def build_command(self, cmd, workdir):
+            return cmd
+
     stub = SimpleNamespace(
         code="gpt",
         objectname="T",
         auto_phase=False,
-        executables={"gpt": [str(gpt)]},
+        executables=Executables(gpt=[str(gpt)]),
         global_parameters={"GPTLICENSE": "1", "master_subdir": str(tmp_path)},
     )
     stub.run_command = lambda *a, **k: Framework_objects.frameworkLattice.run_command(stub, *a, **k)
+    stub._gpt_split = lambda: gptLattice._gpt_split(stub)
+    stub.gpt_tool = lambda name: gptLattice.gpt_tool(stub, name)
     with pytest.raises(RuntimeError, match="syntax error"):
         gptLattice.run(stub)
     assert "syntax error" in (tmp_path / "T.log").read_text()
