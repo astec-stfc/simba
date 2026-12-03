@@ -42,6 +42,7 @@ from .FrameworkHelperFunctions import (
     compare_multiple_models,
     set_deep_attr,
     flatten_changes_dict,
+    is_computed_field,
 )
 from pydantic import (
     BaseModel,
@@ -938,6 +939,8 @@ class Framework(BaseModel):
             if e in self.elementObjects or e == "generator":
                 flat = flatten_changes_dict(d)
                 for param in flat:
+                    if is_computed_field(self.elementObjects.get(e), param[0]):
+                        continue
                     try:
                         self.modifyElement(e, param[0], param[1])
                     except AttributeError as ex:
