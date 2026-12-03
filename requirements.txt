@@ -8,7 +8,7 @@ PyYAML>=5.3
 mpl-axes-aligner>=1.1
 lox>=0.11
 fastKDE>=2.1.5
-pydantic>=2.5.3
+pydantic>=2.12
 attrs>=23.2.0
 ocelot-desy==25.06.0
 scipy>=1.5
