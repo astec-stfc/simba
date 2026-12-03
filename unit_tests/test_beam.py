@@ -672,6 +672,30 @@ def test_openpmd_alive_status_becomes_astra_standard_particle(simple_beam, tmp_p
     assert set(np.loadtxt(tmp_path / "b.astra")[:, -1]) == {5}
 
 
+def test_astra_clocks_are_relative_to_an_absolute_reference(simple_beam, tmp_path):
+    """The reference particle's clock was doubled, putting ASTRA's whole bunch late or early by it."""
+    simple_beam.Particles.t = UnitValue(np.array(simple_beam.t) + 1e-9, "s")
+    simple_beam.write_astra_beam_file(str(tmp_path / "b.astra"))
+    clock = np.loadtxt(tmp_path / "b.astra")[:, 6]
+    assert clock[0] == pytest.approx(1e9 * simple_beam.t[simple_beam.reference_particle_index])
+    assert np.sort(np.r_[clock[0], clock[1:] + clock[0]]) == pytest.approx(np.sort(1e9 * np.array(simple_beam.t)))
+
+
+def test_astra_clocks_survive_a_given_reference_and_a_round_trip(simple_beam, tmp_path):
+    """A reference particle from openPMD has t in s, not ns: the clock was written as ~0.
+    A beam read from ASTRA keeps its reference clock in toffset and must write the same file back."""
+    simple_beam.Particles.t = UnitValue(np.array(simple_beam.t) + 1e-7, "s")
+    simple_beam.Particles.status = np.full(len(simple_beam.x), 5)
+    simple_beam.set_z_from_t(0.0, ref_index=0)
+    simple_beam.write_astra_beam_file(str(tmp_path / "a.astra"))
+    clock = np.loadtxt(tmp_path / "a.astra")[:, 6]
+    assert clock[0] == pytest.approx(1e9 * simple_beam.t[0])
+    assert clock[1:] + clock[0] == pytest.approx(1e9 * np.array(simple_beam.t)[1:])
+    again = rbf.beam(str(tmp_path / "a.astra"))
+    again.write_astra_beam_file(str(tmp_path / "b.astra"))
+    assert np.loadtxt(tmp_path / "b.astra")[:, 6] == pytest.approx(clock)
+
+
 def test_apply_mask(simple_beam):
     mask = np.array(simple_beam.x) > 0
     simple_beam.Particles.apply_mask(mask)
