@@ -51,6 +51,9 @@ classifiers = [
 #    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
 ]
 
+[project.scripts]
+simba-codes = "simba.Codes.Executables:main"
+
 [project.optional-dependencies]
 
 simcodes = [
@@ -70,6 +73,10 @@ simcodes = [
 fbpic = [
     "fbpic>=0.27",
     "periodictable",
+]
+
+rftrack = [
+    "RF-Track",
 ]
 
 test = [
@@ -93,6 +100,7 @@ local_scheme = "no-local-version" # removes +untagged suffix
 [tool.pytest.ini_options]
 markers = [
     "needs_container: requires docker and the simcodes image (see docs/source/SimCodes.rst)",
+    "local_only: needs a code CI cannot get (ASTRA, CSRTrack: not redistributable, and DESY's download pages may be down); skipped on CI, run locally",
 ]
 
 

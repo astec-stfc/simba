@@ -185,7 +185,7 @@ class bmadLattice(frameworkLattice):
         self.particle_definition = self.input_particle_definition
         if self.libtao is None:
             libtao = self.executables["tao"][0]
-            use_simcodes = Path(libtao).exists() and not os.getenv("PYTAO_LIB_PATH")
+            use_simcodes = Path(libtao).is_file() and not os.getenv("PYTAO_LIB_PATH")
             self.libtao = libtao if use_simcodes else ""
 
     def preProcess(self) -> None:
