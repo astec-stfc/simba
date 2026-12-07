@@ -869,7 +869,7 @@ class madxLattice(frameworkLattice):
         key = tuple(segnames)
         if key in self._observation_points:
             return self._observation_points[key]
-        diag_names = {e.name for e in self.screens_and_markers_and_bpms}
+        diag_names = {e.name for e in self.screens_and_markers_and_bpms + self.output_elements}
         seg_s0 = self._sval_in[segnames[0]]
         obs = [
             (name, self._sval_in[name] - seg_s0)

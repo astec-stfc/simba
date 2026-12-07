@@ -1010,8 +1010,8 @@ class ocelotLattice(frameworkLattice):
             return self.reference_time(s, pass_index)
 
         file_turn = turn if self.bundles_turns else None
-        for w in self.screens_and_markers_and_bpms if write_beams else []:
-            if w.name == self.names[-1] or not self.writes_output(w.name):
+        for w in self.output_elements if write_beams else []:
+            if w.name == self.names[-1]:
                 continue
             loc = self.lat_obj.sequence[self.names.index(w.name)]
             navi_processes += [

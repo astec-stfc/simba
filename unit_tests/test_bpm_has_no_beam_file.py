@@ -36,17 +36,17 @@ def test_a_missing_watch_file_still_warns(tmp_path, hardware_type):
         convert(tmp_path, FakeScreen("OTRDMP", hardware_type))
 
 
-@pytest.mark.parametrize("end_beams_only", [False, True])
-def test_astra_and_opal_write_beams_where_the_other_codes_do(end_beams_only):
-    """The screens and markers, not the BPMs, nor the start, nor the end (the final beam)."""
+@pytest.mark.parametrize("beam_outputs", [True, False])
+def test_output_elements_are_where_laura_dumps_the_beam(beam_outputs):
+    """Screens, markers and wire scanners in z order; not BPMs, nor the start, nor the end (the final beam)."""
     elements = [
-        FakeScreen("START", "Marker"), FakeScreen("SCR", "Screen"), FakeScreen("BPM", "Beam_Position_Monitor"),
-        FakeScreen("MARK", "Marker"), FakeScreen("END", "Marker"),
+        FakeScreen("START", "Marker"), FakeScreen("WS", "WireScanner"), FakeScreen("SCR", "Screen"),
+        FakeScreen("BPM", "Beam_Position_Monitor"), FakeScreen("MARK", "Marker"), FakeScreen("END", "Marker"),
     ]
+    for z, e in zip([0, 3, 1, 2, 4, 5], elements):
+        e.physical = types.SimpleNamespace(start=types.SimpleNamespace(z=z))
     line = types.SimpleNamespace(
-        start="START", end="END", end_name="END", screens_and_markers_and_bpms=elements,
-        elements={e.name: e for e in elements}, global_parameters={"end_beams_only": end_beams_only},
+        start="START", end="END", end_name="END", elements={e.name: e for e in elements}, beam_outputs=beam_outputs,
     )
-    line.writes_output = lambda name: frameworkLattice.writes_output(line, name)
     names = [e.name for e in frameworkLattice.output_elements.fget(line)]
-    assert names == ([] if end_beams_only else ["SCR", "MARK"])
+    assert names == (["SCR", "WS", "MARK"] if beam_outputs else [])

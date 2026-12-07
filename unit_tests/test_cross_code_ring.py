@@ -8,6 +8,7 @@ from functools import cache
 import numpy as np
 import pytest
 
+from simba.Codes.Bmad.Bmad import preload_bmad_gsl
 from simba.Modules.Matrices import (
     fractional_tune,
     momentum_compaction,
@@ -117,6 +118,8 @@ def madx_ring(bend=()):
 
 
 from helpers import BMAD_SO
+
+preload_bmad_gsl(BMAD_SO)  # before any Tao; see preload_bmad_gsl
 
 
 def bmad_ring_file(rf=False):

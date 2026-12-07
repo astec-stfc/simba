@@ -285,7 +285,7 @@ class xsuiteLattice(frameworkLattice):
 
     def install_monitors(self, num_particles: int) -> None:
         """
-        Add a ``ParticlesMonitor`` at every screen and marker that :meth:`writes_output`, recording every pass.
+        Add a ``ParticlesMonitor`` at each of the :attr:`output_elements`, recording every pass.
 
         Parameters
         ----------
@@ -293,8 +293,8 @@ class xsuiteLattice(frameworkLattice):
             Particles in the beam
         """
         import xtrack as xt
-        for elem in self.screens_and_markers_and_bpms:
-            if elem.name in self.line.element_dict and self.writes_output(elem.name):
+        for elem in self.output_elements:
+            if elem.name in self.line.element_dict:
                 self.line.element_dict[elem.name] = xt.ParticlesMonitor(
                     num_particles=num_particles,
                     start_at_turn=0,
@@ -1153,10 +1153,8 @@ class xsuiteLattice(frameworkLattice):
             )
         monitors = [
             (elem, self.line[elem.name].data.to_dict())
-            for elem in self.screens_and_markers_and_bpms
-            if elem.name != self.end_name
-            and elem.name in self.line.element_dict
-            and self.writes_output(elem.name)
+            for elem in self.output_elements
+            if elem.name in self.line.element_dict
         ]
 
         def convert(item):

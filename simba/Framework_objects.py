@@ -34,6 +34,11 @@ from laura.models.magnetic import brho as laura_brho
 from laura.models.physical import Position
 from laura.models.element import PhysicalBaseElement, Quadrupole, Sextupole, Octupole
 from laura.translator.converters.section import SectionLatticeTranslator
+try:
+    from laura.translator.utils.functions import writes_beam
+except ImportError:  # LAURA <= 1.1.5 lacks it; drop once simba requires a newer release
+    def writes_beam(element, beam_outputs: bool = True) -> bool:
+        return beam_outputs and element.hardware_type in ("Screen", "Marker", "WireScanner")
 
 from . import exceptions
 from .Modules.DeviceProgram import DeviceProgram
@@ -1240,7 +1245,7 @@ class frameworkLattice(BaseModel):
         if self.turns > 1:
             raise exceptions.GradientChainError(self.objectname, "finite differences follow only one turn")
         subdir = self.global_parameters["master_subdir"]
-        names = [e.name for e in self.screens_and_markers_and_bpms if e.name not in (self.start, self.end)]
+        names = [e.name for e in self.output_elements]
         names = [name for name in names + [self.end] if os.path.isfile(self.output_beam_file(name))]
 
         def outputs(line, directory):
@@ -2602,16 +2607,20 @@ class frameworkLattice(BaseModel):
         Whether a beam recorded at ``name`` gets an :meth:`output_beam_file`.
 
         Always at the end of the line; never at the start (that is the input beam, the
-        previous line's end) or at a BPM; nowhere else with ``end_beams_only``.
+        previous line's end); elsewhere where LAURA's
+        :func:`~laura.translator.utils.functions.writes_beam` says, with :attr:`beam_outputs`.
         """
         if name == self.start:
             return False
         if name in (self.end, self.end_name):
             return True
-        if self.global_parameters.get("end_beams_only", False):
-            return False
         element = self.elements.get(flatten_occurrence(name))
-        return element is None or element.hardware_type.lower() != "beam_position_monitor"
+        return element is None or writes_beam(element, self.beam_outputs)
+
+    @property
+    def beam_outputs(self) -> bool:
+        """Whether beams are written at screens, markers and wire scanners, or only at the end."""
+        return self.global_parameters.get("beam_outputs", True)
 
     def convert_outputs(self, convert: Callable, items: Iterable) -> None:
         """:func:`~simba.FrameworkHelperFunctions.convert_outputs` in ``conversion_workers`` processes."""
@@ -2930,11 +2939,15 @@ class frameworkLattice(BaseModel):
 
     @property
     def output_elements(self) -> list:
-        """The screens and markers that :meth:`writes_output`, but not the end, written as the final beam."""
-        return [
-            e for e in self.screens_and_markers_and_bpms
-            if self.writes_output(e.name) and e.name not in (self.end, self.end_name)
-        ]
+        """The elements that :meth:`writes_output`, sorted by start ``z``, but not the end, written as the final beam."""
+        return sorted(
+            (
+                e for e in self.elements.values()
+                if writes_beam(e, self.beam_outputs)
+                and e.name not in (self.start, self.end, self.end_name)
+            ),
+            key=lambda x: x.physical.start.z,
+        )
 
     @property
     def apertures(self) -> list:
@@ -3119,8 +3132,9 @@ class frameworkLattice(BaseModel):
             slt.directory = self.global_parameters["master_subdir"]
             slt.verbose = self.verbose
             self._section = slt
-            return slt
         self._section.directory = self.global_parameters["master_subdir"]
+        if "beam_outputs" in type(self._section).model_fields:  # not in LAURA <= 1.1.5
+            self._section.beam_outputs = self.beam_outputs
         return self._section
 
     @property

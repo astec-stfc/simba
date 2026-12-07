@@ -347,7 +347,7 @@ class genesisLattice(frameworkLattice):
         subd = self.global_parameters["master_subdir"]
         for outf, photon in zip(outfields, self.getElementType("photon_monitor")):
             os.rename(f"{subd}/{outf}", f"{subd}/{photon.name}.fld.h5")
-        for outb, scr in zip(outbeams, self.getElementType("screen")):
+        for outb, scr in zip(outbeams, self.output_elements):
             os.rename(f"{subd}/{outb}", f"{subd}/{scr.name}.par.h5")
         with h5py.File(f"{self.global_parameters['master_subdir']}/{self.objectname}.out.h5", "r+") as f:
             dset = f["/Lattice/z"]

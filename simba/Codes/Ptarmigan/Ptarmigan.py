@@ -271,12 +271,11 @@ class ptarmiganLattice(frameworkLattice):
         injected = self.global_parameters["beam"]
         s_values = self.getSValues(as_dict=True)
         planes = {
-            e.name: float(e.physical.middle.z) for e in self.screens_and_markers_and_bpms
+            e.name: float(e.physical.middle.z) for e in self.output_elements
             if float(e.physical.middle.z) > self.interaction_z
         }
         planes[self.end] = float(self.endObject.physical.end.z)
-        upstream = [e.name for e in self.screens_and_markers_and_bpms
-                    if e.name not in planes and e.name != self.start]
+        upstream = [e.name for e in self.output_elements if e.name not in planes]
         if upstream:
             warn(f"{self.objectname}: no beam is written at {upstream}, upstream of the laser")
         for name, z in sorted(planes.items(), key=lambda plane: plane[1]):  # the end last

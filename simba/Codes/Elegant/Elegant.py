@@ -23,6 +23,7 @@ from ...Framework_objects import (
     frameworkCommand,
     elementkeywords,
     keyword_conversion_rules_elegant,
+    writes_beam,
 )
 from ...FrameworkHelperFunctions import saveFile
 from ...Modules import Beams as rbf
@@ -147,6 +148,12 @@ class elegantLattice(frameworkLattice):
     def model_post_init(self, __context):
         super().model_post_init(__context)
         self.particle_definition = self.input_particle_definition
+
+    @property
+    def watched(self) -> list:
+        """The elements LAURA writes as a ``watch``: the :attr:`output_elements`, and the end
+        if it is a screen, marker or wire scanner, whatever ``beam_outputs`` says."""
+        return self.output_elements + [e for e in [self.endObject] if writes_beam(e)]
 
     def writeElements(self) -> str:
         """
@@ -808,7 +815,7 @@ class elegantLattice(frameworkLattice):
             ``x``/``px``/``y``/``py`` per turn, or ``{}`` if elegant wrote
             no watch file.
         """
-        screens = self.screens_and_markers_and_bpms
+        screens = self.watched
         if not screens:
             warn(
                 f"Line '{self.objectname}' has no screen, so elegant has "
@@ -1023,12 +1030,12 @@ class elegantLattice(frameworkLattice):
 
     def postProcess(self) -> None:
         """
-        Convert the screens' and markers' outputs, in ``conversion_workers`` processes
+        Convert the :attr:`output_elements`' and the end's outputs, in ``conversion_workers`` processes
         (see :func:`~simba.FrameworkHelperFunctions.convert_outputs`), and clear :attr:`commandFiles`.
         """
         super().postProcess()
         if self.trackBeam:
-            screens = list(self.screens_and_markers_and_bpms)
+            screens = self.watched
             if (
                 self.final_screen is not None
                 and self.final_screen.output_filename.lower()

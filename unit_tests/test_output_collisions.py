@@ -11,7 +11,7 @@ class FakeLattice:
 
     def __init__(self, name, screens, end=None, start=None):
         self.objectname = name
-        self.screens_and_markers_and_bpms = [Named(s) for s in screens]
+        self.output_elements = [Named(s) for s in screens]
         self.start = start
         self.end = end
         self.colliding_outputs = set()

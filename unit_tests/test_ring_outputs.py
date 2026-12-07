@@ -548,28 +548,29 @@ def test_the_start_is_never_written(name, turns, writes):
     assert frameworkLattice.writes_output(line, name) is writes
 
 
-@pytest.mark.parametrize("end_beams_only", [False, True])
+@pytest.mark.parametrize("beam_outputs", [True, False])
 @pytest.mark.parametrize(
     "name, end, writes",
     [
-        ("SCR", "END", {False: True, True: False}),
-        ("BPM", "END", {False: False, True: False}),
-        ("END", "END", {False: True, True: True}),
-        ("BPM", "BPM", {False: True, True: True}),
+        ("SCR", "END", {True: True, False: False}),
+        ("WS", "END", {True: True, False: False}),
+        ("BPM", "END", {True: False, False: False}),
+        ("END", "END", {True: True, False: True}),
+        ("BPM", "BPM", {True: True, False: True}),
     ],
 )
-def test_bpms_and_end_beams_only(name, end, writes, end_beams_only):
-    """No beam at a BPM; with ``end_beams_only``, only at the end; the end always, BPM or not."""
+def test_bpms_and_beam_outputs(name, end, writes, beam_outputs):
+    """No beam at a BPM; without ``beam_outputs``, only at the end; the end always, BPM or not."""
     elements = {
         "SCR": SimpleNamespace(hardware_type="Screen"),
+        "WS": SimpleNamespace(hardware_type="WireScanner"),
         "BPM": SimpleNamespace(hardware_type="Beam_Position_Monitor"),
         "END": SimpleNamespace(hardware_type="Marker"),
     }
     line = SimpleNamespace(
-        start="M1", end=end, end_name=end, elements=elements,
-        global_parameters={"end_beams_only": end_beams_only},
+        start="M1", end=end, end_name=end, elements=elements, beam_outputs=beam_outputs,
     )
-    assert frameworkLattice.writes_output(line, name) is writes[end_beams_only]
+    assert frameworkLattice.writes_output(line, name) is writes[beam_outputs]
 
 
 @pytest.mark.parametrize(

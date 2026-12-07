@@ -597,10 +597,9 @@ class gptLattice(frameworkLattice):
         gdfbeam = rbf.gdf.read_gdf_beam_file_object(
             f'{self.global_parameters["master_subdir"]}/{self.objectname}_out.gdf'
         )
-        outputs = [
-            (e, svals[e.name]) for e in self.screens_and_markers_and_bpms
-            if e.name != self.end_name and self.writes_output(e.name)
-        ] + [(self.endObject, svals[self.end_name])]
+        outputs = [(e, svals[e.name]) for e in self.output_elements] + [
+            (self.endObject, svals[self.end_name])
+        ]
         self.convert_outputs(
             lambda output: self.gdf_to_hdf5(
                 gptbeamfilename=self.objectname + "_out.gdf",

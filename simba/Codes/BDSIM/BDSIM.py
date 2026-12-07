@@ -215,7 +215,7 @@ class bdsimLattice(frameworkLattice):
         # LAURA has already set integratorSet and buildPoleFaceGeometry
         self.lattice.options.update(self.bdsim_options)
         sampled = {s.name for s in self.lattice.samplers}
-        for name in self.samplers:
+        for name in self.samplers + [self.end]:
             if name.replace("-", "_") not in sampled:
                 self.lattice.AddSampler(name.replace("-", "_"))
         material = list(dict.fromkeys(
@@ -274,8 +274,8 @@ class bdsimLattice(frameworkLattice):
     @property
     def samplers(self) -> list:
         """
-        Elements to record the beam at the exit of, as well as the screens, markers and
-        BPMs, which always are; each gets ``<element>.openpmd.hdf5``::
+        Elements to record the beam at the exit of, whatever ``beam_outputs`` says, as
+        well as the :attr:`output_elements` and the end; each gets ``<element>.openpmd.hdf5``::
 
             tracking:
               physics_list: em
@@ -288,6 +288,10 @@ class bdsimLattice(frameworkLattice):
         if unknown:
             raise ValueError(f"Line '{self.objectname}' has no elements {unknown} to sample at")
         return names
+
+    def writes_output(self, name: str) -> bool:
+        """At the :attr:`samplers` too, whatever their type."""
+        return name in self.samplers or super().writes_output(name)
 
     @property
     def secondaries(self):
@@ -512,10 +516,8 @@ class bdsimLattice(frameworkLattice):
         # every sampler in one read: a second pybdsim DataLoader on the same file in one
         # process corrupted the heap (a segfault reading the samplers, ~half the runs)
         arrays = rbf.bdsim.read_bdsim_sampler_arrays(rootfile)
-        names = [scr.name for scr in self.screens_and_markers_and_bpms] + self.samplers
-        wanted = match_samplers(
-            [n for n in names if self.writes_output(n)], names, self.getSValues(as_dict=True), arrays
-        )
+        names = list(dict.fromkeys([e.name for e in self.output_elements] + self.samplers + [self.end]))
+        wanted = match_samplers(names, names, self.getSValues(as_dict=True), arrays)
         missing = [n for n, s in wanted.items() if s not in arrays]
         for name in missing:
             warn(f"No BDSIM sampler found for {name}; no beam file will be written")

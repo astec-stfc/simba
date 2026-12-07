@@ -61,7 +61,7 @@ class slipstreamLattice(frameworkLattice):
 
     def writeElements(self) -> bool:
         """
-        Build :attr:`specs` from the section, and :attr:`marks` from its screens, markers, BPMs and end.
+        Build :attr:`specs` from the section, and :attr:`marks` from its :attr:`output_elements` and end.
 
         Returns
         -------
@@ -70,7 +70,7 @@ class slipstreamLattice(frameworkLattice):
         """
         from slipstream.tracking.native.laura_import import _to_element_spec  # ponytail: no public name yet
 
-        outputs = {flatten_occurrence(e.name) for e in self.screens_and_markers_and_bpms}
+        outputs = {flatten_occurrence(e.name) for e in self.output_elements}
         self.specs, self.marks = [], {}
         for record in self.section.to_slipstream():
             if record.name in outputs:

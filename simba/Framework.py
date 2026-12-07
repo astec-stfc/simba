@@ -194,8 +194,9 @@ class Framework(BaseModel):
     conversion_workers: int = 4
     """Forked processes for converting screen outputs to openPMD; 1 converts them one by one."""
 
-    end_beams_only: bool = False
-    """Write output beams only at the end of each line, not at its screens and markers."""
+    beam_outputs: bool = True
+    """Write output beams at each line's screens, markers and wire scanners as well as its end;
+    off, only at the end. See :func:`~laura.translator.utils.functions.writes_beam`."""
 
     global_parameters: Dict = {}
     """Global parameters shared with all lattices and elements."""
@@ -283,7 +284,7 @@ class Framework(BaseModel):
             "GPTLICENSE": gptlicense,
             "delete_tracking_files": self.delete_output_files,
             "conversion_workers": self.conversion_workers,
-            "end_beams_only": self.end_beams_only,
+            "beam_outputs": self.beam_outputs,
             "astra_use_wsl": astra_use_wsl,
             "master_lattice": self.master_lattice,
             "container_runtime": self.container_runtime,
@@ -1650,13 +1651,13 @@ class Framework(BaseModel):
         return sorted(allZ, key=lambda x: x[2][0])
 
     def _line_output_names(self, lattice_name: str) -> set:
-        """Element names ``lattice_name`` writes an output beam for: screens, markers, BPMs and its end."""
+        """Element names ``lattice_name`` writes an output beam for: its output elements and its end."""
         latt = self.latticeObjects.get(lattice_name)
         if latt is None:
             return set()
         names = {
             element.name
-            for element in getattr(latt, "screens_and_markers_and_bpms", [])
+            for element in getattr(latt, "output_elements", [])
         }
         end = getattr(latt, "end", None)
         if isinstance(end, str):
