@@ -55,8 +55,8 @@ classifiers = [
 [project.optional-dependencies]
 
 simcodes = [
-    # 25.06 is the last on PyPI; 26.06 is on GitHub / the ocelot-collab conda channel as `ocelot-collab` (same module)
-    "ocelot-desy>=25.06.0",
+    # ocelot-desy stopped at 25.06; ocelot-collab is the same `ocelot` module
+    "ocelot-collab>=26.6.1",
     "xsuite>=0.59.3",
     "xwakes>=0.2",
     "cheetah-accelerator>=0.8.4",

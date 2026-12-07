@@ -152,23 +152,6 @@ class impactxLattice(frameworkLattice):
         """``t = c (t - reference_time)``."""
         return speed_of_light
 
-    @property
-    def field_maps(self) -> bool:
-        """
-        ``tracking: field_maps``: cavities with a standing-wave field map as
-        thick ``RFCavity``, crested by :meth:`autophase`, and solenoids with an
-        on-axis one as ``SoftSolenoid``, fringes included::
-
-            files:
-              LINE:
-                code: impactx
-                tracking: {field_maps: true}
-
-        Off by default, as ImpactX pushes the beam through them with a linear
-        map: RF focusing, but no RF curvature.
-        """
-        return bool((self.file_block.get("tracking") or {}).get("field_maps", False))
-
     def writeElements(self) -> None:
         """Build :attr:`dicts`, crested by :meth:`autophase` with :attr:`field_maps`."""
         self.dicts = self.section.to_impactx(

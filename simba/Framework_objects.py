@@ -2875,6 +2875,28 @@ class frameworkLattice(BaseModel):
         )
 
     @property
+    def field_maps(self) -> bool:
+        """
+        ``tracking: field_maps``: track elements through their field maps where a code
+        that otherwise writes a hard edge or a thin kick can::
+
+            files:
+              LINE:
+                code: xsuite
+                tracking: {field_maps: true}
+
+        Off by default. Read by:
+
+        - Xsuite: solenoids with an on-axis map, as ``SplineBoris`` pieces.
+        - Ocelot: solenoids with an on-axis map, by Runge-Kutta; its linear optics (Twiss)
+          and saved lattice file keep the hard edge.
+        - ImpactX: standing-wave cavities as thick ``RFCavity``, crested by its
+          ``autophase`` (RF focusing, but no RF curvature, as ImpactX pushes the beam
+          through with a linear map), and solenoids with an on-axis map as ``SoftSolenoid``.
+        """
+        return bool(((self.file_block or {}).get("tracking") or {}).get("field_maps", False))
+
+    @property
     def wakefields(self) -> list:
         """All wakefield elements in the lattice."""
         return self.getElementType("wakefield")

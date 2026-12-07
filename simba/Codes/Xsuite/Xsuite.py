@@ -286,7 +286,8 @@ class xsuiteLattice(frameworkLattice):
                 particle_ref=particle_ref,
                 save=True,
                 turns=self.turns,
-                field_maps=self.field_maps,
+                # only when asked: LAURA 1.1.9 and before have no field_maps here
+                **({"field_maps": True} if self.field_maps else {}),
             )
         self.install_monitors(beam_length)
         self.names = self.line.element_names
@@ -308,21 +309,6 @@ class xsuiteLattice(frameworkLattice):
                     start_at_turn=0,
                     stop_at_turn=self.turns * self.passes_per_turn,
                 )
-
-    @property
-    def field_maps(self) -> bool:
-        """
-        ``tracking: field_maps``: solenoids with an on-axis field map tracked through it,
-        fringes included, as ``SplineBoris`` pieces::
-
-            files:
-              LINE:
-                code: xsuite
-                tracking: {field_maps: true}
-
-        Off by default, for the hard-edge ``UniformSolenoid``.
-        """
-        return bool(((self.file_block or {}).get("tracking") or {}).get("field_maps", False))
 
     @property
     def space_charge(self) -> bool:
@@ -391,7 +377,8 @@ class xsuiteLattice(frameworkLattice):
             kick = xf.IBSKineticKick(num_slices=slices)
         else:
             kick = xf.IBSAnalyticalKick(formalism=model, num_slices=slices)
-        self.line.configure_intrabeam_scattering(
+        # the line method is a deprecated alias of this from xtrack 0.111.2
+        self.line.xfields.ibs_configure(
             element=kick, name="simba_ibs", at=0.0, update_every=int(charge.get("ibs_update_every", 1)),
         )
         self.names = self.line.element_names
@@ -1111,6 +1098,11 @@ class xsuiteLattice(frameworkLattice):
             warn(f"Line '{self.objectname}': a Touschek lifetime needs RF (a 6D closed orbit); none is run.")
             return None
         import xobjects as xo
+        from xfields.line_tools import XfieldsLineAPI
+
+        if not hasattr(XfieldsLineAPI, "touschek"):
+            warn(f"Line '{self.objectname}': a Touschek lifetime needs xsuite >= 0.66.1 (xfields >= 0.27.5); none is run.")
+            return None
 
         # on the CPU: xfields' Touschek kernels do not compile for CUDA (stdint.h)
         line = self.single_particle_line.copy(_context=xo.ContextCpu())

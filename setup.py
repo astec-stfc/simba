@@ -20,7 +20,7 @@ setup(
         "fastKDE>=2.1.5",
         "pydantic>=2.12",
         "attrs>=23.2.0",
-        "ocelot-desy>=25.06.0",
+        "ocelot-collab>=26.6.1",
         "scipy>=1.5",
         "soliday.sdds",
         "easygdf>=2.1.1",
