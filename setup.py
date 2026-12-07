@@ -20,7 +20,7 @@ setup(
         "fastKDE>=2.1.5",
         "pydantic>=2.12",
         "attrs>=23.2.0",
-        "ocelot-desy==25.06.0",
+        "ocelot-desy>=25.06.0",
         "scipy>=1.5",
         "soliday.sdds",
         "easygdf>=2.1.1",
@@ -32,7 +32,7 @@ setup(
         "pyfftw",
         "numexpr",
         "cheetah-accelerator>=0.8.4",
-        "openpmd-beamphysics>=0.10",
+        "openpmd-beamphysics>=0.14",
         "xopt",
     ],
     package_data={

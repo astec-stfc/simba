@@ -1044,13 +1044,15 @@ class xsuiteLattice(frameworkLattice):
             if self.rf_voltage:
                 self._closed_orbit = self.line.find_closed_orbit()
             else:
-                self._closed_orbit = self.line.twiss(method="4d").particle_on_co
+                self._closed_orbit = self.line.twiss(method="4d").particle_on_co.copy(
+                    _context=self.context
+                )
         return self._closed_orbit
 
     def read_closed_orbit(self):
         """:meth:`find_closed_orbit`, already called for the one-turn map."""
         try:
-            orbit = self.find_closed_orbit()
+            orbit = _to_cpu(self.find_closed_orbit())
         except Exception as error:
             warn(f"Xsuite found no closed orbit for {self.objectname}: {error}")
             return None
