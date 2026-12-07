@@ -226,7 +226,7 @@ by passing the ``container_runtime`` argument to :mod:`SIMBA` on instantiation:
     )
 
 When ``container_runtime="apptainer"`` is used, :mod:`SIMBA` looks for a ``.sif`` image file at
-``<simcodes>/Apptainer/simcodes-apptainer_v0.4.sif``, where ``<simcodes>`` is the directory
+``<simcodes>/Apptainer/simcodes-apptainer_master.sif``, where ``<simcodes>`` is the directory
 passed via the ``simcodes`` argument (see :ref:`above <simcodes>`):
 
 .. code-block:: python
@@ -246,16 +246,16 @@ If ``simcodes`` is not provided, the ``.sif`` file defaults to a per-OS cache lo
 
 If the ``.sif`` file is not already present at that location, :mod:`SIMBA` creates the containing
 directory (if necessary) and pulls the image from the registry defined in ``simba/Executables.yaml``
-(``ghcr.io/astec-stfc/simcodes-apptainer:v0.4`` by default) the first time :mod:`SIMBA` is
+(``ghcr.io/astec-stfc/simcodes-apptainer:master`` by default) the first time :mod:`SIMBA` is
 instantiated with ``container_runtime="apptainer"``. This image is about 2 GB, so the initial pull
 can take some time; subsequent instantiations detect the existing ``.sif`` file and skip the pull.
 
-``container_runtime="docker"`` works analogously, pulling the ``ghcr.io/astec-stfc/simcodes-docker:v0.4``
+``container_runtime="docker"`` works analogously, pulling the ``ghcr.io/astec-stfc/simcodes-docker:master``
 image via the local Docker daemon instead of writing a ``.sif`` file to the ``simcodes`` directory.
 
-The images are pinned to a release of `simcodes-docker <https://github.com/astec-stfc/simcodes-docker>`__.
-A :mod:`SIMBA` version that moves to a newer release pulls the new image the first time it runs;
-the old image (or ``.sif`` file) is left in place and can be deleted.
+The images are the ``master`` tag of `simcodes-docker <https://github.com/astec-stfc/simcodes-docker>`__,
+which moves. :mod:`SIMBA` pulls only when the image (or ``.sif`` file) is missing, so to update to a newer
+``master``, run ``docker pull ghcr.io/astec-stfc/simcodes-docker:master`` or delete the ``.sif`` file.
 
 .. _container-auto:
 

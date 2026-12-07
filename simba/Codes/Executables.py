@@ -99,7 +99,7 @@ def available_runtime() -> str | None:
             pass
     return "apptainer" if which("apptainer") else None
 
-def default_sif_path(filename: str = "simcodes-apptainer_v0.4.sif") -> str:  # tag as in Executables.yaml
+def default_sif_path(filename: str = "simcodes-apptainer_master.sif") -> str:  # tag as in Executables.yaml
     system = platform.system()
     if system == "Linux":
         return os.path.join(os.path.expanduser("~"), ".local", "share", "apptainer", filename)
