@@ -23,7 +23,7 @@ sphinx-rtd-theme
 myst-nb
 sphinx_autodoc_typehints>=3.0.0
 easygdf>=2.1.1
-xsuite>=0.39.0
+xsuite>=0.59.3
 deap
 pyqtgraph
 numba

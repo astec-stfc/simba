@@ -133,7 +133,10 @@ class xsuiteLattice(frameworkLattice):
     """Cavities are re-phased to the reference every pass; moved by :meth:`bind_rf_phases`."""
 
     rf_phase_sign: ClassVar[float] = 1.0
-    """``lag`` (degrees) moved by this times a phase the reference sees."""
+    """``phase`` moved by this times a phase the reference sees."""
+
+    rf_phase_per_radian: ClassVar[float] = 1.0
+    """Cavity ``phase`` is in radians (the degree-valued ``lag`` is deprecated)."""
 
     otm_convention: ClassVar[str] = "x, px, y, py, zeta, delta"
     """One-turn-map convention"""
@@ -363,6 +366,7 @@ class xsuiteLattice(frameworkLattice):
             warn(f"Line '{self.objectname}': Xsuite wakes need xwakes (pip install xwakes); they are dropped.")
             return
         placed = {}
+        table = self.line.get_table()
         for name, elem in wakes.items():
             field = elem.simulation.wakefield_definition
             cells = getattr(getattr(elem, "cavity", None), "n_cells", None) or 1
@@ -373,7 +377,7 @@ class xsuiteLattice(frameworkLattice):
                 except Exception as exc:
                     warn(f"Line '{self.objectname}': could not load {name}'s wake {filename} ({exc}); Xsuite drops it.")
                     continue
-            exit_s = self.line.get_s_position(name) + self.line[name].length
+            exit_s = float(table["s_end", name])
             placed[f"{name}_wake"] = (exit_s, _Wake(field, cells, self.wake_slices))
         env = self.line.env
         for name in placed:
@@ -707,7 +711,7 @@ class xsuiteLattice(frameworkLattice):
 
     def bind_rf_phases(self) -> None:
         """
-        Bind each cavity's ``lag`` to a per-pass staircase in ``t_turn_s``.
+        Add a per-pass staircase in ``t_turn_s`` to each cavity's ``phase``.
 
         Xsuite re-phases cavities to the reference every pass; the staircase makes them run
         as :attr:`rf_mode` asks (see
@@ -731,15 +735,14 @@ class xsuiteLattice(frameworkLattice):
                     "which is not in the Xsuite line. It runs as given."
                 )
                 continue
-            lag = float(self.line.element_dict[name].lag)
-            times, lags = self.pass_staircase(
-                starts, lag + self.rf_phase_shifts(correction)
-            )
+            times, shifts = self.pass_staircase(starts, self.rf_phase_shifts(correction))
             function = f"{name}_simba_rf_phase"
             self.line.functions[function] = xt.FunctionPieceWiseLinear(
-                x=times, y=lags
+                x=times, y=shifts
             )
-            self.line.element_refs[name].lag = self.line.functions[function](
+            phase = self.line.element_refs[name].phase
+            base = phase._expr if phase._expr is not None else float(self.line[name].phase)
+            self.line.element_refs[name].phase = base + self.line.functions[function](
                 self.line.vars["t_turn_s"]
             )
         self.line.enable_time_dependent_vars = True
@@ -1082,7 +1085,7 @@ class xsuiteLattice(frameworkLattice):
 
     def read_one_turn_map(self):
         """
-        ``line.compute_R_matrix()``, which finite-differences about the
+        ``line.get_R_matrix()``, which finite-differences about the
         closed orbit.
 
         Returns
@@ -1092,7 +1095,7 @@ class xsuiteLattice(frameworkLattice):
         """
         try:
             closed_orbit = self.find_closed_orbit()
-            result = self.line.compute_R_matrix(particle_on_co=closed_orbit)
+            result = self.line.get_R_matrix(particle_on_co=closed_orbit)
             return np.asarray(result["R_matrix"], dtype=float)
         except Exception as error:
             warn(

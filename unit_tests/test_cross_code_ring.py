@@ -47,7 +47,7 @@ def xsuite_ring():
     line.build_tracker()
     tw = line.twiss(method="4d")
     matrix = np.asarray(
-        line.compute_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
+        line.get_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
     )
     return matrix, tw
 

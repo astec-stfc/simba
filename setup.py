@@ -24,7 +24,7 @@ setup(
         "scipy>=1.5",
         "soliday.sdds",
         "easygdf>=2.1.1",
-        "xsuite>=0.39.0",
+        "xsuite>=0.59.3",
         "paramiko",
         "deap",
         "pyqtgraph",
