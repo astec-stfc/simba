@@ -2890,6 +2890,31 @@ class frameworkLattice(BaseModel):
         wakes = self.getElementType("wakefield")
         return cavities + wakes
 
+    def wake_tables(self, code: str) -> dict:
+        """
+        ``{name: (field, n_cells)}``: the wake field map of each element of
+        :attr:`wakefields_and_cavity_wakefields` with ``wakefield_enable``, its
+        table per cell. One that will not load is warned of, as ``code`` drops it.
+        """
+        from laura.translator.utils.fields import FieldMap
+        from laura.translator.utils.functions import expand_substitution
+
+        tables = {}
+        for elem in self.wakefields_and_cavity_wakefields:
+            if not getattr(elem.simulation, "wakefield_enable", True):
+                continue
+            field = elem.simulation.wakefield_definition
+            cells = getattr(getattr(elem, "cavity", None), "n_cells", None) or 1
+            if isinstance(field, str):
+                filename = expand_substitution(elem, field, self.global_parameters["master_lattice"])
+                try:
+                    field = FieldMap(filename=filename, n_cells=cells)
+                except Exception as exc:
+                    warn(f"Line '{self.objectname}': could not load {elem.name}'s wake {filename} ({exc}); {code} drops it.")
+                    continue
+            tables[elem.name] = (field, cells)
+        return tables
+
     @property
     def screens(self) -> list:
         """All screens in the lattice."""

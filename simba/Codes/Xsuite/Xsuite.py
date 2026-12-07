@@ -409,16 +409,11 @@ class xsuiteLattice(frameworkLattice):
         table is per cell, so it is scaled by ``n_cells``.
         """
         import xtrack as xt
-        from laura.translator.utils.fields import FieldMap
-        from laura.translator.utils.functions import expand_substitution
 
-        wakes = {
-            e.name: e
+        if not any(
+            getattr(e.simulation, "wakefield_enable", True) and e.name in self.line.element_dict
             for e in self.wakefields_and_cavity_wakefields
-            if getattr(e.simulation, "wakefield_enable", True)
-            and e.name in self.line.element_dict
-        }
-        if not wakes:
+        ):
             return
         try:
             import xwakes  # noqa: F401
@@ -427,16 +422,9 @@ class xsuiteLattice(frameworkLattice):
             return
         placed = {}
         table = self.line.get_table()
-        for name, elem in wakes.items():
-            field = elem.simulation.wakefield_definition
-            cells = getattr(getattr(elem, "cavity", None), "n_cells", None) or 1
-            if isinstance(field, str):
-                filename = expand_substitution(elem, field, self.global_parameters["master_lattice"])
-                try:
-                    field = FieldMap(filename=filename, n_cells=cells)
-                except Exception as exc:
-                    warn(f"Line '{self.objectname}': could not load {name}'s wake {filename} ({exc}); Xsuite drops it.")
-                    continue
+        for name, (field, cells) in self.wake_tables("Xsuite").items():
+            if name not in self.line.element_dict:
+                continue
             exit_s = float(table["s_end", name])
             placed[f"{name}_wake"] = (exit_s, _Wake(field, cells, self.wake_slices))
         env = self.line.env

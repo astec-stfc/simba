@@ -342,15 +342,17 @@ def _ring(tmp_path, beam, charge, closed=True, middle=None, cavity=False):
 
 @pytest.mark.parametrize("model", ["kinetic", "nagaitsev", "bjorken-mtingwa"])
 def test_ibs_kicks_the_beam_every_turn(model, tmp_path, bunch):
-    """Off, the beam is tracked as before; on, the kick heats it (above transition,
-    where the analytical kicks hold)."""
+    """Off, the beam is tracked as before; on, each particle is kicked (above
+    transition, where the analytical kicks hold). Three turns of heating are too
+    little to show in the beam's spread above its own sampling noise."""
     _, off, _ = _ring(tmp_path / "off", bunch, {"space_charge_mode": "False"}, middle=_bent_fodo())
     lattice, on, caught = _ring(
         tmp_path / "on", bunch, {"space_charge_mode": "False", "ibs": model}, middle=_bent_fodo()
     )
     assert "simba_ibs" in lattice.line.element_names
     assert not any("IBS" in w for w in caught)
-    assert np.std(on.px.val) > np.std(off.px.val)
+    kick = np.asarray(on.px.val) - np.asarray(off.px.val)
+    assert 0 < np.std(kick) < 0.1 * np.std(off.px.val)
 
 
 def test_below_transition_an_analytical_ibs_kick_becomes_the_kinetic_one(tmp_path, faint):
