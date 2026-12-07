@@ -125,6 +125,8 @@ class cheetahLattice(frameworkLattice):
         """
         if choose_cheetah_tracking_method:
             self.section.cheetah_tracking_method = self.cheetahglobal["cheetah_tracking_method"]
+        if "cheetah_patches" in type(self.section).model_fields:  # a LAURA with layout patches for Cheetah
+            self.section.cheetah_patches = bool(self.cheetahglobal["cheetah_patches"])
         self.segment = self.build_segment()
         return True
 
@@ -331,7 +333,7 @@ class cheetahLattice(frameworkLattice):
                 for k in twiss_keys:
                     twiss[k].append(getattr(beam, k))
             beams = {
-                e.name: cheetah_lab_coordinates(e.get_read_beam(), E0, start)
+                self.laura_name(e): cheetah_lab_coordinates(e.get_read_beam(), E0, start)
                 for e in segment.elements if isinstance(e, Screen)
             }
             if not end_is_screen:
@@ -397,19 +399,30 @@ class cheetahLattice(frameworkLattice):
         if name == self.end:
             self.global_parameters["beam"] = beam
 
-    def postProcess(self) -> None:
-        """Write the screen and end beams as openPMD, and the twiss HDF5 if ``save_twiss``."""
-        from cheetah.accelerator import Screen
+    def laura_name(self, element: Any) -> str:
+        """
+        A Cheetah element's LAURA name: the ``metadata["laura_name"]`` LAURA writes, else its
+        sanitised name matched back against :attr:`elementObjects`.
+        """
+        name = (getattr(element, "metadata", None) or {}).get("laura_name")
+        if name:
+            return name
 
+        # ponytail: a LAURA (or Cheetah < 0.8.3) without that metadata; drop with that pin
         def sanitized(n: str) -> str:
             s = "".join(c if c.isalnum() or c == "_" else "_" for c in n)
             return "_" + s if s[0].isdigit() else s
 
-        original = {sanitized(n): n for n in self.elementObjects}
+        return {sanitized(n): n for n in self.elementObjects}.get(element.name, element.name)
+
+    def postProcess(self) -> None:
+        """Write the screen and end beams as openPMD, and the twiss HDF5 if ``save_twiss``."""
+        from cheetah.accelerator import Screen
+
         screens = {}
         for element in self.segment.elements:
             if isinstance(element, Screen):
-                screens.update({original.get(element.name, element.name): element.get_read_beam()})
+                screens.update({self.laura_name(element): element.get_read_beam()})
         if not isinstance(self.segment.elements[-1], Screen):
             screens.update({self.end: self.pout})
         beam_tangents = {}
@@ -420,9 +433,7 @@ class cheetahLattice(frameworkLattice):
             outname = f'{self.global_parameters["master_subdir"]}/{basename}.openpmd.hdf5'
             self.screen_threaded_function.scatter(scr, outname, name)
             if self.tangents is not None:
-                # track_tangents keys a screen by Cheetah's (sanitized) element name, the line end by its own
-                tangents = self.tangents["beams"]
-                beam_tangents[basename] = tangents[name] if name in tangents else tangents[sanitized(name)]
+                beam_tangents[basename] = self.tangents["beams"][name]
                 # for the line that reads this file next; see check_incoming_tangents
                 self.global_parameters.get("tangents", {})[os.path.abspath(outname)] = {
                     "parameters": self.tangents["parameters"],
