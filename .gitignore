@@ -43,3 +43,4 @@ downloaded_files/
 checkpoint_restart.dat
 .benchmarks/
 .pixi/
+build/
