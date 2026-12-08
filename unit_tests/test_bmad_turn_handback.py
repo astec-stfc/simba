@@ -9,9 +9,11 @@ import warnings
 import numpy as np
 import pytest
 
-from simba.Codes.Bmad.Bmad import bmadLattice
+from simba.Codes.Bmad.Bmad import bmadLattice, preload_bmad_gsl
 
 from helpers import BMAD_SO
+
+preload_bmad_gsl(BMAD_SO)  # before any Tao; see preload_bmad_gsl
 
 PC = 1e9
 QUAD_L = 0.5

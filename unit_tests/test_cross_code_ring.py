@@ -8,6 +8,7 @@ from functools import cache
 import numpy as np
 import pytest
 
+from simba.Codes.Bmad.Bmad import preload_bmad_gsl
 from simba.Modules.Matrices import (
     fractional_tune,
     momentum_compaction,
@@ -47,7 +48,7 @@ def xsuite_ring():
     line.build_tracker()
     tw = line.twiss(method="4d")
     matrix = np.asarray(
-        line.compute_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
+        line.get_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
     )
     return matrix, tw
 
@@ -117,6 +118,8 @@ def madx_ring(bend=()):
 
 
 from helpers import BMAD_SO
+
+preload_bmad_gsl(BMAD_SO)  # before any Tao; see preload_bmad_gsl
 
 
 def bmad_ring_file(rf=False):

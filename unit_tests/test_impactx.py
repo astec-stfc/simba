@@ -154,10 +154,13 @@ def test_space_charge_grows_a_round_bunch_as_the_envelope_equation_says(tmp_path
     beam = read_beam(str(tmp_path), "M1")
     drift = [Marker(name="MID", machine_area="FODO", hardware_class="Marker", physical={"middle": {"x": 0.0, "y": 0.0, "z": 2.0}})]
     growth = {}
-    for charge in ("3d", "False"):
+    for charge in ("3d", "gauss3d", "gauss2p5d", "False"):
         _, out = run(tmp_path / charge, seed, charge=charge, middle=drift)
         growth[charge] = np.std(out.x.val) / np.std(beam.x.val)
     assert growth["3d"] == pytest.approx(1.496, rel=0.03)
+    assert growth["gauss3d"] == pytest.approx(1.496, rel=0.03)  # the bunch is Gaussian
+    # as if each slice were a long beam of its line density: too strong for a bunch as long as wide
+    assert growth["gauss2p5d"] > growth["gauss3d"]
     assert growth["False"] == pytest.approx(1, abs=1e-3)
 
 

@@ -11,6 +11,19 @@ def test_csr_impedance_negative_bend():
     assert pos != 0 and MBI.csrimpedance(None, 1e-5, NS(l=0.2, angle=-0.1)) == pos
 
 
+@pytest.mark.parametrize("bounds, step_profile", [(None, False), ([-0.2, 0.3], True)])
+def test_lsc_takes_bounds_and_a_step_profile_only_when_asked(bounds, step_profile):
+    from ocelot.cpbd.sc import LSC
+    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+
+    default = LSC()
+    line = NS(objectname="L", smooth_param=0.1, lsc_bounds=bounds, lsc_step_profile=step_profile)
+    lsc = ocelotLattice.physproc_lsc(line)
+    assert lsc.smooth_param == 0.1
+    assert lsc.bounds == (bounds or default.bounds)
+    assert lsc.step_profile is step_profile
+
+
 def test_csr_stays_off_the_cavities():
     """A physics process slices what it spans, and a sliced cavity changes the chirp."""
     from types import SimpleNamespace

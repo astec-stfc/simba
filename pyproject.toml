@@ -38,7 +38,7 @@ dependencies = [
     "numba",
     "pyfftw",
     "numexpr",
-    "openpmd-beamphysics>=0.10",
+    "openpmd-beamphysics>=0.17",
     "xopt",
     "laura-accelerator>=1.1.6",
     "pytao>=1.0.0",
@@ -58,11 +58,12 @@ simba-codes = "simba.Codes.Executables:main"
 [project.optional-dependencies]
 
 simcodes = [
-    "ocelot-desy==25.06.0",
-    "xsuite>=0.39.0",
+    # ocelot-desy stopped at 25.06; ocelot-collab is the same `ocelot` module
+    "ocelot-collab>=26.6.1",
+    "xsuite>=0.59.3",
     "xwakes>=0.2",
     "cheetah-accelerator>=0.8.4",
-    "Wake-T>=0.8.0",
+    "Wake-T>=0.9",
     "cpymad>=1.19.0",
 ]
 
