@@ -672,6 +672,31 @@ def test_openpmd_alive_status_becomes_astra_standard_particle(simple_beam, tmp_p
     assert set(np.loadtxt(tmp_path / "b.astra")[:, -1]) == {5}
 
 
+def test_openpmd_s_is_the_standard_sposition_record_and_old_files_still_read(
+    simple_beam, tmp_path
+):
+    import h5py
+
+    path = str(tmp_path / "b.openpmd.hdf5")
+    simple_beam.Particles.status = np.ones(len(simple_beam.x))
+    simple_beam.Particles.s = 2.5
+    simple_beam.write_openpmd_beam_file(path)
+    with h5py.File(path, "r") as f:
+        record = f.visit(lambda name: name if name.endswith("sPosition") else None)
+        assert record and "s" not in f[record].parent
+    newbeam = rbf.beam()
+    newbeam.read_beam_file(path)
+    assert float(newbeam.Particles.s) == 2.5
+
+    with h5py.File(path, "r+") as f:  # the pre-sPosition layout
+        group = f[record].parent
+        del group["sPosition"]
+        group["s"] = 1.5
+    oldbeam = rbf.beam()
+    oldbeam.read_beam_file(path)
+    assert float(oldbeam.Particles.s) == 1.5
+
+
 def test_astra_clocks_are_relative_to_an_absolute_reference(simple_beam, tmp_path):
     """The reference particle's clock was doubled, putting ASTRA's whole bunch late or early by it."""
     simple_beam.Particles.t = UnitValue(np.array(simple_beam.t) + 1e-9, "s")

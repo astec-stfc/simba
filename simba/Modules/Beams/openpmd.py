@@ -122,9 +122,15 @@ def _choose_species(bunch_data, filename, species=None) -> str:
 
 def _read_species_group(self, bunch_data, species):
     """Read one species group into beam ``self``."""
-    read_particle_group(self, ParticleGroup(data=load_species_data(bunch_data[species])))
+    particles = ParticleGroup(data=load_species_data(bunch_data[species]))
+    read_particle_group(self, particles)
     bunch_species = bunch_data[species]
-    self._beam.s = UnitValue(bunch_species["s"], units="m") if "s" in bunch_species else None
+    s = getattr(particles, "s", None)  # raises when absent
+    if s is None and "s" in bunch_species:  # written before sPosition
+        s = bunch_species["s"][()]
+    if s is not None and np.size(s) and np.all(s == np.ravel(s)[0]):
+        s = float(np.ravel(s)[0])  # an element's s, written once per particle
+    self._beam.s = UnitValue(s, units="m") if s is not None else None
     self.turn = int(bunch_species["turn"][()]) if "turn" in bunch_species else None
     if "reference_particle" in bunch_species:
         ref_particle = bunch_species["reference_particle"]
@@ -293,11 +299,11 @@ def _write_species(self, h5file_particles, pos, toffset):
         "status": self._beam.status,
         "species": [self.species],
     }
+    if self.s is not None:
+        data["s"] = self.s  # openPMD sPosition, one per particle
     particles = ParticleGroup(data=data)
     particles.write(h5file_particles)
     h5file_species = h5file_particles[self.species]
-    if self.s is not None:
-        h5file_species["s"] = self.s
     if self.turn is not None:
         h5file_species["turn"] = int(self.turn)
     if hasattr(self, "reference_particle") and self.reference_particle is not None:
