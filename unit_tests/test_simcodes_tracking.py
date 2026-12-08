@@ -39,7 +39,7 @@ def _track_lattice(tmp_path, code, container_runtime, middle_elements):
     return os.path.join(framework.subdirectory, "M3.openpmd.hdf5")
 
 
-def _run_lattice(tmp_path, code, container_runtime, middle_elements, sigma_pz=1e3, cheetah_settings=None):
+def _run_lattice(tmp_path, code, container_runtime, middle_elements, sigma_pz=1e3, cheetah_settings=None, fel=None):
     m1 = Marker(name="M1", machine_area="FODO", hardware_class="Marker", physical={"middle": {"x": 0.0, "y": 0.0, "z": 0.0}})
     end_z = middle_elements[-1].physical.middle.z + middle_elements[-1].physical.length
     m3 = Marker(name="M3", machine_area="FODO", hardware_class="Marker", physical={"middle": {"x": 0.0, "y": 0.0, "z": end_z}})
@@ -61,6 +61,8 @@ def _run_lattice(tmp_path, code, container_runtime, middle_elements, sigma_pz=1e
     settings.layout = machine.layout
     settings.section = {"sections": {"FODO": element_names}}
     settings.element_list = f"{tmp_path}/lattice"
+    if fel:
+        settings.files["FODO"]["fel"] = fel
     if cheetah_settings:
         settings["global"] = {**(settings.get("global") or {}), "CHEETAHsettings": cheetah_settings}
 
@@ -195,9 +197,8 @@ def test_waket_tracks(tmp_path):
     assert os.path.isfile(output_file)
 
 
-@needs_container
-def test_genesis_tracks(tmp_path):
-    wiggler = Wiggler(
+def _wiggler():
+    return Wiggler(
         name="TEST-WIGGLER-01",
         machine_area="FODO",
         physical={"middle": {"x": 0.0, "y": 0.0, "z": 1.0}, "length": 1.968},
@@ -211,5 +212,28 @@ def test_genesis_tracks(tmp_path):
             "quadratic_roll_off_y": 0.5,
         },
     )
-    output_file = _track_lattice(tmp_path, "genesis", "docker", [wiggler])
+
+
+@needs_container
+def test_genesis_tracks(tmp_path):
+    output_file = _track_lattice(tmp_path, "genesis", "docker", [_wiggler()])
     assert os.path.isfile(output_file)
+
+
+@needs_container
+def test_genesis_takes_the_4_6_13_options(tmp_path):
+    """FFT solver, undulator field errors and ``&alter_field`` (Genesis >= 4.6.13)."""
+    import glob
+
+    import h5py
+
+    fel = {
+        "track_settings": {"fft_fieldsolver": True},
+        "lattice_settings": {"fielderror": 1e-3, "seed": 7},
+        "alter_field": {"scale_power": 2.0},
+    }
+    framework = _run_lattice(tmp_path, "genesis", "docker", [_wiggler()], fel=fel)
+    assert os.path.isfile(os.path.join(framework.subdirectory, "M3.openpmd.hdf5"))
+    with h5py.File(glob.glob(os.path.join(framework.subdirectory, "*.out.h5"))[0]) as out:
+        aw = np.asarray(out["Lattice/aw"])
+    assert np.std(aw[aw > 0]) > 0  # the field errors reached the lattice

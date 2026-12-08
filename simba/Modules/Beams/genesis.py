@@ -29,7 +29,8 @@ def read_genesis_beam_file(
 ):
     if steady_state and bunch_length is None and n_slices is None:
         raise ValueError("bunch_length or n_slices must be provided for steady-state beams.")
-    data = genesis4_par_to_data(filename)
+    # with &time sample > 1, spread each written slice over the slices it stands for
+    data = genesis4_par_to_data(filename, smear=True)
     opmdfn = filename.replace('_BEAM.par.h5', '.openpmd.hdf5')
     if steady_state:
         slice_length = np.ptp(data["z"])
