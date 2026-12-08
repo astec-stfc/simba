@@ -679,7 +679,7 @@ def test_openpmd_s_is_the_standard_sposition_record_and_old_files_still_read(
 
     path = str(tmp_path / "b.openpmd.hdf5")
     simple_beam.Particles.status = np.ones(len(simple_beam.x))
-    simple_beam.Particles.s = 2.5
+    simple_beam.Particles.s = UnitValue(2.5, "m")  # how codes set it: 0-d
     simple_beam.write_openpmd_beam_file(path)
     with h5py.File(path, "r") as f:
         record = f.visit(lambda name: name if name.endswith("sPosition") else None)

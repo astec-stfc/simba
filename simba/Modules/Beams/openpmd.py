@@ -300,7 +300,7 @@ def _write_species(self, h5file_particles, pos, toffset):
         "species": [self.species],
     }
     if self.s is not None:
-        data["s"] = self.s  # openPMD sPosition, one per particle
+        data["s"] = np.ravel(self.s)  # openPMD sPosition; a 0-d s fills every particle
     particles = ParticleGroup(data=data)
     particles.write(h5file_particles)
     h5file_species = h5file_particles[self.species]
