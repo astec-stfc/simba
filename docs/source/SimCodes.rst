@@ -1,4 +1,4 @@
-cd .. _simcodes:
+.. _simcodes:
 
 SimCodes
 =============
@@ -241,8 +241,8 @@ passed via the ``simcodes`` argument (see :ref:`above <simcodes>`):
         container_runtime="apptainer",
     )
 
-If ``simcodes`` is not provided, the ``.sif`` file defaults to a per-OS cache location (e.g.
-``~/.local/share/apptainer/`` on Linux and ``~/Library/Application Support/apptainer/`` on macOS).
+If neither ``simcodes`` nor ``$SIMCODES`` is given, ``<simcodes>`` is ``~/.local/share/simba/simcodes``, where
+``simba-codes fetch`` puts ASTRA and CSRTrack, so the ``.sif`` file goes in ``~/.local/share/simba/simcodes/Apptainer/``.
 
 If the ``.sif`` file is not already present at that location, :mod:`SIMBA` creates the containing
 directory (if necessary) and pulls the image from the registry defined in ``simba/Executables.yaml``

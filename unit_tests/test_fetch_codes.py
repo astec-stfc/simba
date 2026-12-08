@@ -44,6 +44,16 @@ def test_only_from_desy_and_nothing_written_when_it_is_down(tmp_path, served):
     assert not (tmp_path / "ASTRA").exists()
 
 
+def test_one_file_down_does_not_stop_the_others(tmp_path, served, monkeypatch):
+    urls, _ = served
+    monkeypatch.setattr(fc, "FILES", {"CSRTrack/csrtrack": ("https://desy.example/csrtrack", "0" * 64), **FILES})
+    urls["https://desy.example/Astra"] = GOOD
+    with pytest.raises(RuntimeError, match="CSRTrack/csrtrack") as error:
+        fc.fetch_codes(str(tmp_path))
+    assert "ASTRA" not in str(error.value)
+    assert (tmp_path / "ASTRA" / "Astra").read_bytes() == GOOD
+
+
 def test_a_file_already_there_is_kept(tmp_path, served):
     urls, asked = served
     (tmp_path / "ASTRA").mkdir()

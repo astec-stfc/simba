@@ -7,6 +7,8 @@ import sys
 from typing import Literal
 import platform
 
+from .fetch_codes import FETCHED_SIMCODES
+
 def which(program):
     return shutil.which(program)
 
@@ -297,15 +299,8 @@ class Executables:
         super().__init__()
         self.global_parameters = global_parameters
         sim_codes = self.global_parameters.get("simcodes_location")
-        if sim_codes is None:
-            self.sim_codes_location = (
-                os.path.relpath(
-                    os.path.dirname(os.path.abspath(__file__)) + "/../SimCodes/SimCodes"
-                )
-                + "/"
-            ).replace("\\", "/")
-        else:
-            self.sim_codes_location = sim_codes
+        # Framework has already tried $SIMCODES and the old in-package SimCodes; otherwise where `fetch` puts the codes
+        self.sim_codes_location = sim_codes if sim_codes is not None else os.path.join(FETCHED_SIMCODES, "")
         with open(
             os.path.join(os.path.dirname(__file__), "../Executables.yaml")
         ) as file:
@@ -557,7 +552,7 @@ def main(argv=None) -> None:
     """``simba-codes check``: how SIMBA would run each external code here; ``simba-codes fetch``: install RF-Track,
     and download ASTRA and CSRTrack."""
     import argparse
-    from .fetch_codes import FETCHED_SIMCODES, fetch_codes
+    from .fetch_codes import fetch_codes
 
     parser = argparse.ArgumentParser(prog="simba-codes", description="The external codes SIMBA runs.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -581,7 +576,10 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
 
     if args.command == "fetch":
-        fetch_codes(args.simcodes, rftrack=not args.no_rftrack)
+        try:
+            fetch_codes(args.simcodes, rftrack=not args.no_rftrack)
+        except RuntimeError as error:
+            sys.exit(str(error))
         return
     simcodes = args.simcodes or (FETCHED_SIMCODES if os.path.isdir(FETCHED_SIMCODES) else None)
     simcodes = os.path.join(os.path.abspath(simcodes), "") if simcodes else None

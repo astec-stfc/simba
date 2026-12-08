@@ -114,7 +114,12 @@ def _run(tmp_path, code, seed, inputs=None):
         framework["LINE"].libtao = BMAD_SO
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        framework.track()
+        try:
+            framework.track()
+        except FileNotFoundError as error:  # ASTRA: not in the image, and no copy of the user's to mount
+            if "simba-codes fetch" in str(error):
+                pytest.skip(str(error))
+            raise
     return framework.subdirectory
 
 

@@ -35,11 +35,11 @@ _ASTRA_LINUX = (  # "ASTRA for 64bit Linux" on https://mpy.desy.de/astra/
 FILES = {
     "ASTRA/Astra": (
         f"{_ASTRA_LINUX}/text329671/Astr.Astra",
-        "6a2fea8b1f654467f74dcdf01ba1c9cdc1e8dff3e0e8e86ed658c4d2a8713741",
+        "fd88431d8b17918d822df84e63065edaca747d8118fd88201942229d1b3afdb4",
     ),
     "ASTRA/generator": (
         f"{_ASTRA_LINUX}/text329672/generato.generator",
-        "b3c4aa0456be107e6af656705b6d2fa959ed5772e85368e3b056fa75c8b7279e",
+        "c73161f363fc295e3f7d6640261a3d813dd7a7f60a44dda55c57e0cacd30f71d",
     ),
     "CSRTrack/csrtrack_1.204_Linux_x86_64_serial": (
         "https://www.desy.de/xfel-beam/csrtrack/files/csrtrack_1.204_Linux_x86_64_serial",
@@ -87,6 +87,7 @@ def fetch_codes(simcodes: str = FETCHED_SIMCODES, rftrack: bool = True, codes=("
 
     A file that is already there is left alone: kept if it is the version SIMBA is tested with, and kept with a message
     if it is not (it may be a version of your own). A file DESY serves in another version is kept too, with a message.
+    A file that cannot be downloaded does not stop the others; they are all named in the error raised at the end.
 
     Parameters
     ----------
@@ -110,6 +111,7 @@ def fetch_codes(simcodes: str = FETCHED_SIMCODES, rftrack: bool = True, codes=("
     if platform.system() != "Linux" or platform.machine().lower() not in ("x86_64", "amd64"):
         print("They are Linux x86-64 programs: on this machine they run with container_runtime='docker' or "
               "'apptainer', which mounts them from the SimCodes directory into the simcodes image.", flush=True)
+    failed = []
     for rel, (url, sha) in files.items():
         path = os.path.join(simcodes, rel)
         if os.path.exists(path):
@@ -119,10 +121,9 @@ def fetch_codes(simcodes: str = FETCHED_SIMCODES, rftrack: bool = True, codes=("
             continue
         data = _download(url)
         if data is None:
-            raise RuntimeError(
-                f"Could not download {rel} from DESY ({url}); DESY's pages are down at times, so try again later, "
-                f"or put your own copy at {path}"
-            )
+            print(f"FAILED  {path}: could not download {url}", flush=True)
+            failed.append(f"{rel} ({url}): put your own copy at {path}")
+            continue
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".download", "wb") as f:
             f.write(data)
@@ -131,4 +132,8 @@ def fetch_codes(simcodes: str = FETCHED_SIMCODES, rftrack: bool = True, codes=("
         print(f"fetched {path} from DESY" + ("" if _sha256(data) == sha else
               f" (a new version: sha256 {_sha256(data)}, SIMBA is tested with {sha})"))
         written.append(path)
+    if failed:
+        raise RuntimeError(
+            "Could not download from DESY, whose pages are down at times, so try again later:\n  " + "\n  ".join(failed)
+        )
     return written
