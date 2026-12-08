@@ -11,11 +11,11 @@ channels:
 dependencies:
   - python=3.12
   - elegant      # with Pelegant, on the environment's OpenMPI
-  - genesis4
-  - bmad
-  - pytao
-  - impactx
-  - pytorch=*=cpu*   # Cheetah's torch, CPU-only: PyPI's torch brings about 4 GB of CUDA libraries
+  - genesis4>=4.6.13   
+  - bmad>=20261128
+  - pytao>=1.5         
+  - impactx>=26.11     
+  - pytorch=*=cpu*   # Cheetah's torch, CPU-only: 
   - pip
   - pip:
       - simba-accelerator[simcodes,rftrack]  # RF-Track: CERN licence, free use, no redistribution

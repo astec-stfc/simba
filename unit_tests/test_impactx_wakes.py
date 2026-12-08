@@ -12,7 +12,7 @@ from laura.translator.utils.fields import FieldMap
 from laura.translator.utils.fields.field_parameter import FieldParameter
 from laura.translator.utils.units import UnitValue
 
-from simba.Codes.ImpactX.ImpactX import impactxLattice, simulation
+from simba.Codes.ImpactX.ImpactX import has_short_range_wakes, impactxLattice, simulation
 
 S = np.linspace(0.0, 0.01, 2001)
 W0, DECAY = 1e13, 3e-3
@@ -20,6 +20,7 @@ CELLS, CHARGE, N, SIGMA, MASS = 10, 250e-12, 100000, 3e-4, 0.51099895
 
 
 @pytest.mark.skipif(not impactx.Config.have_fft, reason="ImpactX wakes need FFT")
+@pytest.mark.skipif(not has_short_range_wakes(), reason="ImpactX before 26.11 has no short-range wakes")
 def test_energy_loss_is_the_convolution_of_the_bunch_with_n_cells_of_the_table():
     wake = W0 * np.exp(-S / DECAY)
     field = FieldMap(

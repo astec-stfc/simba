@@ -8,6 +8,7 @@ AMReX starts once per process and ImpactX cannot start again after
 """
 
 import os
+from functools import cache
 from typing import Any, ClassVar
 from warnings import warn
 
@@ -36,6 +37,21 @@ def _tile_size(box: list) -> list:
         i = int(np.argmax(tile))
         tile[i] //= 2
     return tile
+
+
+@cache
+def has_short_range_wakes() -> bool:
+    """Whether this ImpactX takes short-range wakes on ``RFCavity`` (26.11 on)."""
+    import impactx
+
+    try:
+        impactx.elements.RFCavity(
+            ds=1.0, escale=0.0, freq=1.0, phase=0.0, cos_coefficients=[1.0], sin_coefficients=[0.0],
+            z_data=[0.0, 1.0], wake_z_data=[0.0, 0.0],
+        )
+    except TypeError:
+        return False
+    return True
 
 
 def simulation():
@@ -380,6 +396,9 @@ class impactxLattice(frameworkLattice):
         wakes = self._wakes() if self.wakefield_enable else {}
         if wakes and not impactx.Config.have_fft:
             warn(f"Line '{self.objectname}': this ImpactX was built without FFT, so has no wakes.")
+            wakes = {}
+        if wakes and not has_short_range_wakes():
+            warn(f"Line '{self.objectname}': ImpactX before 26.11 has no short-range wakes; they are dropped.")
             wakes = {}
         sim.short_range_wakefields = bool(wakes)
         sim.wake_bins = int(self.wake_bins)

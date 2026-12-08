@@ -17,10 +17,10 @@ platforms = [{ platform = "linux-64", __archspec = "1=x86_64_v3" }, "osx-arm64"]
 [dependencies]
 python = "3.12.*"
 elegant = "*"   # with Pelegant, on the environment's OpenMPI
-genesis4 = "*"
-bmad = "*"
-pytao = "*"
-impactx = "*"
+genesis4 = ">=4.6.13"   
+bmad = ">=20261128"
+pytao = ">=1.5"         
+impactx = ">=26.11"     
 # Cheetah's torch, CPU-only: PyPI's torch brings about 4 GB of CUDA libraries
 pytorch = { version = "*", build = "cpu*" }
 
