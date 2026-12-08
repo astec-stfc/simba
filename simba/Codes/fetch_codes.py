@@ -23,19 +23,22 @@ FETCHED_SIMCODES = os.path.join(os.path.expanduser("~"), ".local", "share", "sim
 DESY_TERMS = (
     "Downloading {codes} from DESY. ASTRA and CSRTrack are DESY's, and by downloading and using them you agree to "
     "DESY's terms: free of charge for non-commercial and non-military use only, and not to be passed on to third "
-    "parties (https://www.desy.de/~mpyflo/, https://www.desy.de/xfel-beam/csrtrack/)."
+    "parties (https://mpy.desy.de/astra/, https://www.desy.de/xfel-beam/csrtrack/)."
 )
 """Printed before every download from DESY: ``simba-codes fetch``, or ``Framework(fetch_codes=True)``."""
 
 # path under the SimCodes directory (as the posix section of Executables.yaml has it): (DESY URL, sha256 of the version
 # SIMBA is tested with)
+_ASTRA_LINUX = (  # "ASTRA for 64bit Linux" on https://mpy.desy.de/astra/
+    "https://mpy.desy.de/sites/sites_desygroups/sites_extern/site_mpy/content/e329535/e329669/toggle_text329670"
+)
 FILES = {
     "ASTRA/Astra": (
-        "https://www.desy.de/~mpyflo/Astra_for_64_Bit_Linux/Astra",
+        f"{_ASTRA_LINUX}/text329671/Astr.Astra",
         "6a2fea8b1f654467f74dcdf01ba1c9cdc1e8dff3e0e8e86ed658c4d2a8713741",
     ),
     "ASTRA/generator": (
-        "https://www.desy.de/~mpyflo/Astra_for_64_Bit_Linux/generator",
+        f"{_ASTRA_LINUX}/text329672/generato.generator",
         "b3c4aa0456be107e6af656705b6d2fa959ed5772e85368e3b056fa75c8b7279e",
     ),
     "CSRTrack/csrtrack_1.204_Linux_x86_64_serial": (

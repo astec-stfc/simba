@@ -12,7 +12,7 @@ SimCodes
 While most of the accelerator code executables are open-source, we prefer not to provide these as an installable
 package. The user can install the following codes from the links below:
 
-* `ASTRA <https://www.desy.de/~mpyflo/>`_ :cite:`ASTRA`
+* `ASTRA <https://mpy.desy.de/astra/>`_ :cite:`ASTRA`
 * `GPT <https://www.pulsar.nl/gpt/>`_ :cite:`GPT`
 * `Elegant <https://www.aps.anl.gov/Accelerator-Operations-Physics/Software#elegant>`_ :cite:`Elegant`
 * `CSRTrack <https://www.desy.de/xfel-beam/csrtrack/>`_ :cite:`CSRTrack`
@@ -155,7 +155,7 @@ already there is never replaced. On macOS and Windows, run ASTRA and CSRTrack wi
 Linux binaries, mounted into the container from the SimCodes directory; see :ref:`below <simcodes-image-contents>`).
 
 By downloading ASTRA and CSRTrack you agree to DESY's terms for them: free of charge for non-commercial and
-non-military use only, and not to be passed on (`ASTRA <https://www.desy.de/~mpyflo/>`_,
+non-military use only, and not to be passed on (`ASTRA <https://mpy.desy.de/astra/>`_,
 `CSRTrack <https://www.desy.de/xfel-beam/csrtrack/>`_). ``simba-codes fetch`` prints them before downloading.
 
 :mod:`SIMBA` can also fetch them when it first needs them, if you ask it to:

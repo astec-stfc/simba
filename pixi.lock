@@ -298,7 +298,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/00/0b/b170089cd44848f25dbc9efda08e5aa4a8402d9a13f0d4d0f3d7808be539/wadler_lindig-0.1.8-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/00/57/1e3d1c73662fb67ac50c02aa42d27600ce9adcd13a036e4283a705db8f6d/pyqt5_sip-12.20.1-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/01/0d/3d563dfc173916d5c0cc1fe614cdf312877540b9cea5bcd50a271ba5f6a3/nafflib-2.1.1.tar.gz
-      - pypi: https://files.pythonhosted.org/packages/04/3e/1137ed4c35ffae33e0ef59dcd508251ce88121734989773ce98157da5f24/ocelot-desy-25.6.0.tar.gz
       - pypi: https://files.pythonhosted.org/packages/04/59/bb31ae5b74ee99bf9364213e6d9c5a010093d59486b0b5f61483dd2bda90/laura_accelerator-1.1.7-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/06/1f/e56e6060d8607af0ef806d026914dd8e9ba77c8abd633eef94ce6d9eb529/ipython-9.19.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0c/c8/bfbac28e0c7ab0b07eb17e5d0da432255a676c2f0616110c0a98c3caec42/wake_t-0.9.1-py3-none-any.whl
@@ -323,6 +322,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/41/09/5b161152e2d90f7b87f781c2e1267494aef9c32498df793f73ad0a0a494a/matplotlib_inline-0.2.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/43/23/0813ab091f60403c33cb741392ae77db13324587748df6f52167bf3a2404/numba-0.68.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/45/65/bc5253ac2542e25fac17f7ede4946f9f70f5b415fe788f49c3d31e548a58/pyro_ppl-1.9.2-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/46/a8/fbb02b338a13410decfe2c38b32d388ede3a2e59e7d3d5cb18ad13a7557f/ocelot_collab-26.6.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/47/9d/2f4c5b39256937b279140c1b487e292ec0a183dbbc9606d570f1eb19aadf/easygdf-2.1.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/4a/c6/51ffdd996a1e6836792061ebe7ecf40480f1bd5693a721cea0ad4a689a81/cython-3.3.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/4c/72/22b6449e15bec4cc86c62b659e6c625ab777d01e87aaec717ecef440f87a/llvmlite-0.50.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
@@ -619,7 +619,6 @@ environments:
       - pypi: ./
       - pypi: https://files.pythonhosted.org/packages/00/0b/b170089cd44848f25dbc9efda08e5aa4a8402d9a13f0d4d0f3d7808be539/wadler_lindig-0.1.8-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/01/0d/3d563dfc173916d5c0cc1fe614cdf312877540b9cea5bcd50a271ba5f6a3/nafflib-2.1.1.tar.gz
-      - pypi: https://files.pythonhosted.org/packages/04/3e/1137ed4c35ffae33e0ef59dcd508251ce88121734989773ce98157da5f24/ocelot-desy-25.6.0.tar.gz
       - pypi: https://files.pythonhosted.org/packages/04/59/bb31ae5b74ee99bf9364213e6d9c5a010093d59486b0b5f61483dd2bda90/laura_accelerator-1.1.7-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/06/1f/e56e6060d8607af0ef806d026914dd8e9ba77c8abd633eef94ce6d9eb529/ipython-9.19.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0c/c8/bfbac28e0c7ab0b07eb17e5d0da432255a676c2f0616110c0a98c3caec42/wake_t-0.9.1-py3-none-any.whl
@@ -643,6 +642,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/41/09/5b161152e2d90f7b87f781c2e1267494aef9c32498df793f73ad0a0a494a/matplotlib_inline-0.2.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/45/65/bc5253ac2542e25fac17f7ede4946f9f70f5b415fe788f49c3d31e548a58/pyro_ppl-1.9.2-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/46/a8/fbb02b338a13410decfe2c38b32d388ede3a2e59e7d3d5cb18ad13a7557f/ocelot_collab-26.6.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/47/9d/2f4c5b39256937b279140c1b487e292ec0a183dbbc9606d570f1eb19aadf/easygdf-2.1.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/4d/dd/8bc67e7d5ffc1d88aa5af511189dfb76dc4e1e5b808fab186146ef2663e5/executing-2.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/51/39/1f5d8c8877a0fa327db959c19341d4be61660de1ab6b7391f9eb805bcd67/pytest-9.2.0-py3-none-any.whl
@@ -7849,16 +7849,16 @@ packages:
   - numba
   - pyfftw
   - numexpr
-  - openpmd-beamphysics>=0.10
+  - openpmd-beamphysics>=0.17
   - xopt
   - laura-accelerator>=1.1.6
   - pytao>=1.0.0
   - nafflib
-  - ocelot-desy==25.6.0 ; extra == 'simcodes'
-  - xsuite>=0.39.0 ; extra == 'simcodes'
+  - ocelot-collab>=26.6.1 ; extra == 'simcodes'
+  - xsuite>=0.59.3 ; extra == 'simcodes'
   - xwakes>=0.2 ; extra == 'simcodes'
   - cheetah-accelerator>=0.8.4 ; extra == 'simcodes'
-  - wake-t>=0.8.0 ; extra == 'simcodes'
+  - wake-t>=0.9 ; extra == 'simcodes'
   - cpymad>=1.19.0 ; extra == 'simcodes'
   - fbpic>=0.27 ; extra == 'fbpic'
   - periodictable ; extra == 'fbpic'
@@ -7890,20 +7890,6 @@ packages:
   - pandas
   - numba
   - pytest ; extra == 'tests'
-- pypi: https://files.pythonhosted.org/packages/04/3e/1137ed4c35ffae33e0ef59dcd508251ce88121734989773ce98157da5f24/ocelot-desy-25.6.0.tar.gz
-  name: ocelot-desy
-  version: 25.6.0
-  sha256: 1f392767679e55de68c9974ea12ed5de179d64b349a9245a0bed6ffe497cac98
-  requires_dist:
-  - numpy
-  - scipy
-  - matplotlib
-  - pandas
-  - h5py
-  - sphinx ; extra == 'docs'
-  - alabaster ; extra == 'docs'
-  - sphinxcontrib-jsmath ; extra == 'docs'
-  requires_python: '>=3.9'
 - pypi: https://files.pythonhosted.org/packages/04/59/bb31ae5b74ee99bf9364213e6d9c5a010093d59486b0b5f61483dd2bda90/laura_accelerator-1.1.7-py3-none-any.whl
   name: laura-accelerator
   version: 1.1.7
@@ -8370,6 +8356,23 @@ packages:
   - lightning ; extra == 'lightning'
   - funsor[torch]==0.4.8 ; python_full_version >= '3.10' and extra == 'funsor'
   requires_python: '>=3.8'
+- pypi: https://files.pythonhosted.org/packages/46/a8/fbb02b338a13410decfe2c38b32d388ede3a2e59e7d3d5cb18ad13a7557f/ocelot_collab-26.6.1-py3-none-any.whl
+  name: ocelot-collab
+  version: 26.6.1
+  sha256: 44eebd8180b840e6e9194ad3e9f33f856068288dd94bfb2b837709815adb2214
+  requires_dist:
+  - numpy
+  - scipy
+  - matplotlib
+  - pandas
+  - h5py
+  - numexpr>=2.6.1
+  - pyfftw>=0.10
+  - numba
+  - sphinx ; extra == 'docs'
+  - alabaster ; extra == 'docs'
+  - sphinxcontrib-jsmath ; extra == 'docs'
+  requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/47/9d/2f4c5b39256937b279140c1b487e292ec0a183dbbc9606d570f1eb19aadf/easygdf-2.1.1-py3-none-any.whl
   name: easygdf
   version: 2.1.1

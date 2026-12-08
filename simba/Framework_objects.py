@@ -2932,7 +2932,7 @@ class frameworkLattice(BaseModel):
                 try:
                     field = FieldMap(filename=filename, n_cells=cells)
                 except Exception as exc:
-                    warn(f"Line '{self.objectname}': could not load {elem.name}'s wake {filename} ({exc}); {code} drops it.")
+                    warn(exceptions.UnreadableWakeWarning(self.objectname, elem.name, filename, exc, code))
                     continue
             tables[elem.name] = (field, cells)
         return tables

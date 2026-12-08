@@ -159,6 +159,13 @@ class UnreadableSettingWarning(SettingWarning):
         super().__init__(f"{_line(line)}: {error}")
 
 
+class UnreadableWakeWarning(SettingWarning):
+    """A wake file that cannot be loaded, and so is dropped."""
+
+    def __init__(self, line: str, element: str, filename: str, error: Exception, code: str):
+        super().__init__(f"{_line(line)}: could not load {element}'s wake {filename} ({error}); {code} drops it.")
+
+
 class ProgramsUnsupportedWarning(UnsupportedWarning):
     """Device programs, in a code that cannot change an element between turns."""
 
