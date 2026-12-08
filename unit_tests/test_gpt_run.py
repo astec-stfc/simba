@@ -30,6 +30,27 @@ def test_a_failed_gpt_run_says_why(tmp_path):
     assert "syntax error" in (tmp_path / "T.log").read_text()
 
 
+def test_gpts_libraries_come_from_the_configured_install(tmp_path):
+    """The lib directory was hard-coded to /opt/GPT3.3.6/lib."""
+    envs = []
+
+    def run_command(command, *args, env=None, **kwargs):
+        envs.append(env)
+        raise RuntimeError("stop after the first command")
+
+    stub = SimpleNamespace(
+        code="gpt",
+        objectname="T",
+        auto_phase=False,
+        executables={"gpt": ["/somewhere/GPT3.5/bin/gpt"]},
+        global_parameters={"GPTLICENSE": "1", "master_subdir": str(tmp_path)},
+        run_command=run_command,
+    )
+    with pytest.raises(RuntimeError, match="stop"):
+        gptLattice.run(stub)
+    assert envs[0]["LD_LIBRARY_PATH"].split(":")[-1] == "/somewhere/GPT3.5/lib"
+
+
 def _timing(definition="beam", **beam):
     start = SimpleNamespace(s=10.0, s_point="middle", length=0.0, middle=SimpleNamespace(z=4.0))
     stub = SimpleNamespace(

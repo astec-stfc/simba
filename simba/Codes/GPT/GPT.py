@@ -452,10 +452,10 @@ class gptLattice(frameworkLattice):
             + [self.objectname + ".in"]
         )
         my_env = gpt_environment(self.global_parameters)
-        my_env["LD_LIBRARY_PATH"] = (
-            my_env["LD_LIBRARY_PATH"] + ":/opt/GPT3.3.6/lib/"
-            if "LD_LIBRARY_PATH" in my_env
-            else "/opt/GPT3.3.6/lib/"
+        # GPT installs as <root>/bin/gpt with its shared libraries in <root>/lib
+        gpt_lib = os.path.join(os.path.dirname(os.path.dirname(self.executables[self.code][0])), "lib")
+        my_env["LD_LIBRARY_PATH"] = os.pathsep.join(
+            filter(None, [my_env.get("LD_LIBRARY_PATH"), gpt_lib])
         )
         post_command = (
             [self.executables[self.code][0].replace("gpt", "gdfa")]
