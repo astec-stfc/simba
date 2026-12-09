@@ -10,14 +10,25 @@ from laura.models.element import Marker, Plasma, Wiggler
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from helpers import skip_missing
+from simba.Codes.Executables import Executables, is_found
 
 needs_container = pytest.mark.needs_container
 local_only = pytest.mark.local_only
 
+
+def native(code):
+    """Skip unless ``code`` runs natively here, looked for as ``simba-codes check`` does (after ``simba-codes fetch``)."""
+    simcodes = os.environ.get("SIMCODES")
+    ex = Executables({"simcodes_location": os.path.join(simcodes, "") if simcodes else None})
+    return pytest.mark.skipif(not is_found(getattr(ex, code)), reason=f"{code} not found natively; `simba-codes fetch`")
+
+
 CODES = [
     pytest.param("astra", "docker", id="astra", marks=[needs_container, local_only]),
+    pytest.param("astra", None, id="astra-native", marks=native("astra")),
     pytest.param("elegant", "docker", id="elegant", marks=needs_container),
     pytest.param("csrtrack", "docker", id="csrtrack", marks=[needs_container, local_only]),
+    pytest.param("csrtrack", None, id="csrtrack-native", marks=native("csrtrack")),
     pytest.param("ocelot", None, id="ocelot"),
     pytest.param("xsuite", None, id="xsuite"),
     pytest.param("cheetah", None, id="cheetah"),
@@ -141,6 +152,7 @@ def test_cheetah_auto_switches_to_second_order_for_a_large_energy_spread(tmp_pat
 @pytest.mark.parametrize("code,container_runtime", [
     ("ocelot", None), ("xsuite", None), ("cheetah", None),
     pytest.param("astra", "docker", id="astra", marks=[needs_container, local_only]),
+    pytest.param("astra", None, id="astra-native", marks=native("astra")),
 ])
 def test_output_timestamps(tmp_path, code, container_runtime, fodo_elements):
     """The bunch arrives L/(beta c) after it set off: Ocelot added the start z on top,
