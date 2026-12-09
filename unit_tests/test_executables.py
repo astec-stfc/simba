@@ -268,6 +268,7 @@ def test_codes_not_in_the_image_must_be_in_the_simcodes_directory(tmp_path):
     assert f"type=bind,src={tmp_path}/ASTRA,dst=/simba-codes/ASTRA,readonly" in relative.astra
 
 
+@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
 def test_fetch_codes_downloads_the_missing_desy_codes_only(tmp_path, monkeypatch):
     """Framework(fetch_codes=True) accepts DESY's terms: a missing ASTRA or CSRTrack is fetched into the SimCodes
     directory before it is mounted; GPT cannot be fetched, and without the flag nothing is downloaded."""

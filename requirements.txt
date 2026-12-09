@@ -31,7 +31,7 @@ pyfftw
 paramiko
 numexpr
 Wake-T>=0.9
-laura-accelerator>=1.1.0
+laura-accelerator>=1.1.6
 cpymad>=1.19.0
 sympy
 nafflib
