@@ -36,6 +36,14 @@ simba.Modules.Beams.gdf module
    :show-inheritance:
    :undoc-members:
 
+simba.Modules.Beams.genesis module
+----------------------------------
+
+.. automodule:: simba.Modules.Beams.genesis
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 simba.Modules.Beams.hdf5 module
 -------------------------------
 
@@ -48,6 +56,14 @@ simba.Modules.Beams.mad8 module
 -------------------------------
 
 .. automodule:: simba.Modules.Beams.mad8
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+simba.Modules.Beams.madx module
+-------------------------------
+
+.. automodule:: simba.Modules.Beams.madx
    :members:
    :show-inheritance:
    :undoc-members:
@@ -84,18 +100,18 @@ simba.Modules.Beams.plot module
    :show-inheritance:
    :undoc-members:
 
-simba.Modules.Beams.sdds module
--------------------------------
+simba.Modules.Beams.rftrack module
+----------------------------------
 
-.. automodule:: simba.Modules.Beams.sdds
+.. automodule:: simba.Modules.Beams.rftrack
    :members:
    :show-inheritance:
    :undoc-members:
 
-simba.Modules.Beams.vsim module
+simba.Modules.Beams.sdds module
 -------------------------------
 
-.. automodule:: simba.Modules.Beams.vsim
+.. automodule:: simba.Modules.Beams.sdds
    :members:
    :show-inheritance:
    :undoc-members:

@@ -8,6 +8,7 @@ import os
 
 @pytest.fixture
 def simple_beam():
+    np.random.seed(42)  # keep the randomly-generated beam reproducible across runs
     beam = rbf.beam()
     particle_mass = UnitValue(m_e, "kg")
     E0 = UnitValue(particle_mass * c ** 2, "J")
@@ -229,6 +230,16 @@ def test_centroids(simple_beam):
         )
     )
 
+def test_astra_write_leaves_a_serialisable_reference_index(simple_beam, tmp_path):
+    import warnings
+
+    simple_beam.write_astra_beam_file(str(tmp_path / "test.astra"))
+    assert type(simple_beam.reference_particle_index) is int
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        simple_beam.model_dump()
+
+
 def test_astra_beam(simple_beam):
     simple_beam.write_astra_beam_file("test.astra")
     astra_beam = rbf.beam("test.astra")
@@ -285,6 +296,16 @@ def test_astra_beam(simple_beam):
         )
     )
     os.remove("test.astra")
+
+def test_gdf_beam_keeps_its_charge(simple_beam, tmp_path):
+    filename = str(tmp_path / "charge.gdf")
+    simple_beam.write_gdf_beam_file(filename)
+    gdf_beam = rbf.beam()
+    rbf.gdf.read_gdf_beam_file(gdf_beam, filename, position=None)
+    assert np.ndim(gdf_beam.Particles.total_charge) == 0
+    assert np.isclose(float(gdf_beam.Particles.total_charge), 100e-12)
+    assert np.allclose(gdf_beam.Particles.charge.val, simple_beam.Particles.charge.val)
+
 
 def test_gdf_beam(simple_beam):
     simple_beam.write_gdf_beam_file("test.gdf")
@@ -514,8 +535,284 @@ def test_sfhdf_beam(simple_beam):
     )
     os.remove("test.hdf5")
 
+def test_cheetah_beam_chirp_sign(simple_beam):
+    """A chirped bunch must survive the cheetah round trip with its chirp intact.
+
+    Every RMS moment is even under z -> -z, so a flipped longitudinal axis is
+    invisible in the emittances and beam sizes. It only shows up in the sign of
+    the chirp here -- and downstream as an RF chirp that subtracts from the
+    incoming one instead of adding to it, once a cavity is tracked.
+    """
+    from simba.Modules.Beams.cheetah import interpret_cheetah_ParticleBeam
+
+    # impose a known chirp: the later a particle arrives, the higher its momentum
+    t = simple_beam.Particles.t.val
+    pz = simple_beam.Particles.pz.val
+    simple_beam.Particles.pz = UnitValue(pz * (1 + 10.0 * c * (t - t.mean())), "kg*m/s")
+
+    def chirp(b):
+        """d(dp/p)/dt -- signed, and immune to the sign convention used for z."""
+        tt = b.Particles.t.val - b.Particles.t.val.mean()
+        cp = b.Particles.cp.val
+        return np.polyfit(tt, (cp - cp.mean()) / cp.mean(), 1)[0]
+
+    chirp_in = chirp(simple_beam)
+    assert chirp_in > 0, "test beam has no chirp to preserve"
+
+    parray = simple_beam.write_cheetah_beam_file("test.cheetah.hdf5")
+    roundtripped = rbf.beam()
+    interpret_cheetah_ParticleBeam(roundtripped, parray)
+
+    assert np.isclose(chirp(roundtripped), chirp_in, rtol=1e-3)
+
+    # and the same again via the file, which is how beam() loads a cheetah dump
+    from_file = rbf.beam("test.cheetah.hdf5")
+    assert np.isclose(chirp(from_file), chirp_in, rtol=1e-3)
+    os.remove("test.cheetah.hdf5")
+    # sigma_z is left out: the fixture sets z and t as independent random arrays,
+    # so a z reconstructed from t cannot reproduce it
+    for moment in ("sigma_x", "sigma_y", "momentum_spread"):
+        assert np.isclose(
+            getattr(roundtripped.sigmas, moment), getattr(simple_beam.sigmas, moment), rtol=1e-3
+        )
+
+
+def test_cheetah_lost_particles_are_dropped(simple_beam):
+    """Cheetah's Aperture does not remove a lost particle, it sets its survival
+    probability to 0, so the beam SIMBA reads back must leave it out."""
+    from simba.Modules.Beams.cheetah import interpret_cheetah_ParticleBeam
+
+    parray = simple_beam.write_cheetah_beam_file(write=False)
+    n = len(simple_beam.x.val)
+    lost = n // 4
+    parray.survival_probabilities[:lost] = 0
+
+    survivors = rbf.beam()
+    interpret_cheetah_ParticleBeam(survivors, parray)
+
+    assert len(survivors.x.val) == n - lost
+    assert np.allclose(survivors.x.val, simple_beam.x.val[lost:], rtol=0, atol=1e-12)
+    assert np.isclose(abs(survivors.Q.val), abs(simple_beam.Q.val) * (n - lost) / n)
+
+
 def test_resample(simple_beam):
     newlen = 10000
     newbeam = simple_beam.resample(newlen)
     for param in ["x", "y", "z", "px", "py", "pz"]:
         assert len(getattr(newbeam.Particles, param)) == newlen
+
+
+def test_hdf5_round_trip_keeps_status_and_reference_particle(simple_beam, tmp_path):
+    simple_beam.Particles.status = np.full(len(simple_beam.x), -1)
+    simple_beam.reference_particle = np.arange(10.0)
+    simple_beam.write_HDF5_beam_file(str(tmp_path / "b.hdf5"))
+    newbeam = rbf.beam()
+    newbeam.read_HDF5_beam_file(str(tmp_path / "b.hdf5"), local=True)
+    assert set(np.array(newbeam.Particles.status)) == {-1}
+    assert np.allclose(newbeam.reference_particle, np.arange(10.0))
+
+
+def test_hdf5_writes_a_beam_no_code_has_read(simple_beam, tmp_path):
+    simple_beam.code = None  # a generated beam, or one read from openPMD
+    simple_beam.write_HDF5_beam_file(str(tmp_path / "b.hdf5"))
+    newbeam = rbf.beam(str(tmp_path / "b.hdf5"))
+    for key in ["x", "y", "z", "t", "cpx", "cpy", "cpz"]:
+        assert np.allclose(getattr(newbeam, key), getattr(simple_beam, key), rtol=1e-12, atol=0)
+    assert np.isclose(float(newbeam.Q), float(simple_beam.Q), rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("species", ["electron", "positron", "proton", "antiproton"])
+def test_hdf5_keeps_the_species(simple_beam, tmp_path, species):
+    simple_beam.set_species(species)
+    simple_beam.write_HDF5_beam_file(str(tmp_path / "b.hdf5"))
+    for back in rbf.load_file(str(tmp_path / "b.hdf5")), rbf.beam(str(tmp_path / "b.hdf5")):
+        assert back.species == species
+        assert np.isclose(float(back.Q), float(simple_beam.Q), rtol=1e-12, atol=0)
+        assert np.allclose(back.E0_eV, simple_beam.E0_eV, rtol=1e-12)
+
+
+@pytest.mark.parametrize("name", ["b.hdf5", "b.astra", "b.gdf"])
+def test_reading_a_file_keeps_each_particles_species(simple_beam, tmp_path, name):
+    import copy
+    electrons = copy.deepcopy(simple_beam)
+    electrons.set_species("electron")
+    simple_beam.absorb([electrons])  # positrons first, so positron is the primary species
+    getattr(simple_beam, {".hdf5": "write_HDF5_beam_file", ".astra": "write_astra_beam_file",
+                          ".gdf": "write_gdf_beam_file"}[os.path.splitext(name)[1]])(str(tmp_path / name))
+    for back in rbf.load_file(str(tmp_path / name)), rbf.beam(str(tmp_path / name)):
+        assert back.species == "positron"
+        # counts, not order: ASTRA moves its reference particle to the first row
+        assert sorted(back.particle_species) == sorted(simple_beam.particle_species)
+        assert np.isclose(float(np.sum(back.Particles.charge)), 0, atol=1e-20)
+        assert np.isclose(float(back.Particles.total_charge), 0, atol=1e-20)
+
+
+def test_a_reader_that_does_not_name_the_species_keeps_it(simple_beam, tmp_path):
+    # GDF stores nmacro, not charge: make the fixture's nmacro (1) match its charge
+    simple_beam.Particles.nmacro = UnitValue(np.abs(simple_beam.Particles.charge.val) / e, "")
+    simple_beam.write_gdf_beam_file(str(tmp_path / "b.gdf"))  # a positron beam; the GDF reader sets no species
+    for back in rbf.load_file(str(tmp_path / "b.gdf")), rbf.beam(str(tmp_path / "b.gdf")):
+        assert back.species == "positron"
+        assert np.isclose(float(back.Q), float(simple_beam.Q), rtol=1e-9, atol=0)
+
+
+def test_hdf5_cathode_flag_sets_status(simple_beam, tmp_path):
+    simple_beam.write_HDF5_beam_file(str(tmp_path / "b.hdf5"), cathode=True)
+    newbeam = rbf.beam(str(tmp_path / "b.hdf5"))
+    assert set(np.array(newbeam.Particles.status)) == {-1}
+
+
+def test_openpmd_alive_status_becomes_astra_standard_particle(simple_beam, tmp_path):
+    """openPMD alive (1) is ASTRA's passive particle; it has to reach ASTRA as 5."""
+    simple_beam.Particles.status = np.ones(len(simple_beam.x))
+    simple_beam.write_openpmd_beam_file(str(tmp_path / "b.openpmd.hdf5"))
+    newbeam = rbf.beam()
+    newbeam.read_beam_file(str(tmp_path / "b.openpmd.hdf5"))
+    newbeam.write_astra_beam_file(str(tmp_path / "b.astra"))
+    assert set(np.loadtxt(tmp_path / "b.astra")[:, -1]) == {5}
+
+
+def test_astra_clocks_are_relative_to_an_absolute_reference(simple_beam, tmp_path):
+    """The reference particle's clock was doubled, putting ASTRA's whole bunch late or early by it."""
+    simple_beam.Particles.t = UnitValue(np.array(simple_beam.t) + 1e-9, "s")
+    simple_beam.write_astra_beam_file(str(tmp_path / "b.astra"))
+    clock = np.loadtxt(tmp_path / "b.astra")[:, 6]
+    assert clock[0] == pytest.approx(1e9 * simple_beam.t[simple_beam.reference_particle_index])
+    assert np.sort(np.r_[clock[0], clock[1:] + clock[0]]) == pytest.approx(np.sort(1e9 * np.array(simple_beam.t)))
+
+
+def test_astra_clocks_survive_a_given_reference_and_a_round_trip(simple_beam, tmp_path):
+    """A reference particle from openPMD has t in s, not ns: the clock was written as ~0.
+    A beam read from ASTRA keeps its reference clock in toffset and must write the same file back."""
+    simple_beam.Particles.t = UnitValue(np.array(simple_beam.t) + 1e-7, "s")
+    simple_beam.Particles.status = np.full(len(simple_beam.x), 5)
+    simple_beam.set_z_from_t(0.0, ref_index=0)
+    simple_beam.write_astra_beam_file(str(tmp_path / "a.astra"))
+    clock = np.loadtxt(tmp_path / "a.astra")[:, 6]
+    assert clock[0] == pytest.approx(1e9 * simple_beam.t[0])
+    assert clock[1:] + clock[0] == pytest.approx(1e9 * np.array(simple_beam.t)[1:])
+    again = rbf.beam(str(tmp_path / "a.astra"))
+    again.write_astra_beam_file(str(tmp_path / "b.astra"))
+    assert np.loadtxt(tmp_path / "b.astra")[:, 6] == pytest.approx(clock)
+
+
+def test_apply_mask(simple_beam):
+    mask = np.array(simple_beam.x) > 0
+    simple_beam.Particles.apply_mask(mask)
+    assert len(simple_beam.x) == len(simple_beam.Particles.charge) == mask.sum()
+    assert simple_beam.Particles.x.units == "m"
+
+
+def test_energies(simple_beam):
+    cp = np.array(simple_beam.Particles.cp)
+    E0 = np.mean(simple_beam.Particles.particle_rest_energy_eV)
+    energy = np.sqrt(cp**2 + E0**2)
+    assert np.isclose(np.mean(simple_beam.Particles.kinetic_energy) / e, np.mean(energy - E0))
+    assert np.isclose(simple_beam.centroids.CEn, np.mean(energy))
+
+
+def test_slice_cpbins_keeps_time_bins(simple_beam):
+    current = np.array(simple_beam.slice.slice_current)
+    assert len(simple_beam.slice.slice_cpbins) > 0
+    assert np.allclose(current, np.array(simple_beam.slice.slice_current))
+    assert simple_beam.slice.sliceAnalysis(density=True)[-1] > 0
+
+
+def test_unknown_attribute_raises(simple_beam):
+    assert not hasattr(simple_beam, "not_a_beam_attribute")
+    assert simple_beam.E0_eV is not None
+
+
+def test_resample_sets_t(simple_beam):
+    assert len(simple_beam.resample(100).Particles.t) == 100
+
+
+def test_plot_single_key(simple_beam):
+    import matplotlib
+    matplotlib.use("Agg")
+    from simba.Modules.Beams import plot
+    plot.plot(simple_beam, keys="x")
+
+
+def _kde_backend(use_scipy):
+    import matplotlib
+    matplotlib.use("Agg")
+    from simba.Modules.Beams import plot
+    if not use_scipy and not plot.fastKDE_installed:
+        pytest.skip("fastKDE is not installed")
+    return plot
+
+
+@pytest.mark.parametrize("use_scipy", [True, False])
+def test_get_screen_image_is_what_plot_screen_image_draws(simple_beam, use_scipy):
+    """plotScreenImage read beam.filename for nothing, so an in-memory beam raised
+    TypeError; getScreenImage indexed the beam, which a SIMBA beam does not allow,
+    and its SciPy grid was laid out [x, y] where fastKDE's is [y, x]."""
+    plot = _kde_backend(use_scipy)
+    simple_beam.filename = None
+    # skewed in x, so a PDF the wrong way round shows
+    simple_beam.Particles.x = UnitValue(
+        np.random.default_rng(1).exponential(1e-2, len(simple_beam.x)), "m"
+    )
+    fig, ax = plot.plotScreenImage(simple_beam, keys=["x", "y"], use_scipy=use_scipy)
+    v1, v2, pdf, _, labelx, labely = plot.getScreenImage(
+        simple_beam, keys=["x", "y"], use_scipy=use_scipy
+    )
+    assert v1.ndim == v2.ndim == 1 and pdf.shape == (len(v2), len(v1))
+    assert np.array_equal(ax.collections[-1].get_array().reshape(pdf.shape), pdf)
+    assert (labelx, labely) == (ax.get_xlabel(), ax.get_ylabel())
+    x_peak = v1[pdf.sum(axis=0).argmax()]
+    y_peak = v2[pdf.sum(axis=1).argmax()]
+    assert x_peak < np.median(simple_beam.x) * 1e3  # x in mm, below its median
+    assert abs(y_peak) < 5  # y in mm, sigma 10 mm, centred
+
+
+@pytest.mark.parametrize("use_scipy", [True, False])
+@pytest.mark.parametrize("marginals", [False, True])
+def test_screen_image_title(simple_beam, marginals, use_scipy):
+    """`title` was accepted and ignored, and marginals crashed with SciPy."""
+    plot = _kde_backend(use_scipy)
+    fig, ax = plot.plotScreenImage(
+        simple_beam, keys=["x", "y"], use_scipy=use_scipy, marginals=marginals, title="screen 1"
+    )
+    assert [a.get_title() for a in fig.axes if a.get_title()] == ["screen 1"]
+
+
+def test_astra_write_with_index_array(simple_beam, tmp_path):
+    simple_beam.filename = str(tmp_path / "run.openpmd.hdf5")
+    simple_beam.write_astra_beam_file(index=np.full(len(simple_beam.x), 3))
+    assert (tmp_path / "run.astra").exists()
+
+
+def test_beam_group_add_directory(simple_beam, tmp_path):
+    simple_beam.write_HDF5_beam_file(str(tmp_path / "a.hdf5"))
+    simple_beam.write_HDF5_beam_file(str(tmp_path / "b.hdf5"))
+    assert len(rbf.beamGroup(filenames=str(tmp_path))) == 2
+
+
+def test_setting_particle_data_on_the_beam_sticks(simple_beam):
+    simple_beam.z = UnitValue(np.zeros(len(simple_beam.x)), units="m")
+    assert not np.any(simple_beam.z) and not np.any(simple_beam._beam.z)
+    gamma = simple_beam.gamma
+    with pytest.warns(UserWarning, match="cannot be set"):
+        simple_beam.gamma = 0
+    assert np.array_equal(simple_beam.gamma, gamma)
+
+
+@pytest.mark.parametrize("mass", [m_e, m_p])
+def test_opal_reader_detects_the_species(tmp_path, mass):
+    import h5py
+
+    n, charge = 4, -1e-12
+    filename = str(tmp_path / "run_opal.h5")
+    with h5py.File(filename, "w") as f:
+        step = f.create_group("Step#0")
+        # OPAL's TotalMass is labelled MeV but written in GeV
+        step.attrs["TotalMass"] = [mass * c**2 / e * 1e-9 * abs(charge) / e]
+        step.attrs["TotalCharge"] = [charge]
+        for key in ["x", "y", "px", "py", "time"]:
+            step[key] = np.zeros(n)
+        step["pz"] = np.full(n, 10.0)
+    beam = rbf.beam()
+    rbf.opal.read_opal_beam_file(beam, filename)
+    assert beam._beam.particle_mass.val[0] == pytest.approx(mass, rel=1e-6)

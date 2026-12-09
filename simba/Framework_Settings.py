@@ -1,6 +1,6 @@
 import os
-import sys
 import yaml
+from warnings import warn
 from munch import Munch, unmunchify
 
 _mapping_tag = yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG
@@ -20,20 +20,26 @@ yaml.add_constructor(_mapping_tag, dict_constructor)
 
 class FrameworkSettings(Munch):
 
-    isthistheissue = {"global", "generator", "files", "groups", "elements", "layout", "section", "element_list"}
+    isthistheissue = {"global", "generator", "files", "groups", "elements", "changes", "layout", "section", "element_list", "functional_definitions", "resolve_functional", "default_layout"}
 
     def __init__(self, filename=None, new=False):
         super().__init__()
         self.settingsFilename = filename
         for k in self.isthistheissue:
-            self[k] = dict()
+            self[k] = {}
+        self["resolve_functional"] = False
+        self["default_layout"] = None
         if filename and os.path.exists(filename) and not new:
             self.loadSettings(filename)
 
     def loadSettings(self, filename):
         self.settingsFilename = filename
-        with open(filename, "r") as stream:
+        with open(filename) as stream:
             settings = yaml.safe_load(stream)
+        unknown = sorted(set(settings) - self.isthistheissue - {"settingsFilename"})
+        if unknown:
+            warn(f"{filename}: unknown top-level keys {unknown} are ignored; "
+                 f"the keys read are {sorted(self.isthistheissue)}")
         for k, v in settings.items():
             if k in self.isthistheissue:
                 self.update({k: v})
