@@ -137,7 +137,7 @@ def injector(tmp_path_factory):
         pytest.skip(f"JFEL master lattice not available at {MASTER_LATTICE}")
     base = tmp_path_factory.mktemp("jfel")
     directory = str(base / "injector")
-    _make_framework(directory).track(endfile="injector400", check_lattice=False)
+    _make_framework(directory).track(endfile="injector", check_lattice=False)
     return directory
 
 
