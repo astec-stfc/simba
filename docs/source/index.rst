@@ -10,7 +10,7 @@ SIMBA - Simulations for Integrated Modeling of Beams in Accelerators
 
 It provides a wrapper for several well-known particle tracking codes:
 
-* `ASTRA <https://www.desy.de/~mpyflo/>`_ :cite:`ASTRA`
+* `ASTRA <https://mpy.desy.de/astra/>`_ :cite:`ASTRA`
 * `GPT <https://www.pulsar.nl/gpt/>`_ :cite:`GPT`
 * `Elegant <https://www.aps.anl.gov/Accelerator-Operations-Physics/Software#elegant>`_ :cite:`Elegant`
 * `CSRTrack <https://www.desy.de/xfel-beam/csrtrack/>`_ :cite:`CSRTrack`
