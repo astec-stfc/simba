@@ -4,7 +4,10 @@ Ocelot's cavity maps, without the cancellation at small energy gain.
 Ocelot's ``r55`` correction and second-order ``T566``, ``T556`` and ``T555``
 divide by a power of ``g1 - g0``, the gain in gamma, against a numerator that
 vanishes as fast. At the zero crossing, where a ring's cavity sits with
-radiation off, that is 0/0: NaN, and the particle is lost.
+radiation off, 25.6's is 0/0: NaN, and the particle is lost. 26.x takes the
+limit below a gain of 1e-8 gamma, but just above it still keeps few digits:
+at 100 MeV, 1e-4 degrees from the zero crossing gives sigma a hundred times too large.
+The forms here hold for any gain, either sign, on either version.
 """
 
 import numpy as np
@@ -117,7 +120,8 @@ def stable_cavity_maps() -> None:
         return R
 
     def map4cav(self, X, E, delta_length, length):
-        # Ocelot 25.6's CavityTM.map4cav, with only T566, T556 and T555 changed
+        # Ocelot's CavityTM.map4cav, with T566, T556 and T555 in the forms above; 26.x's
+        # cancel only below a gain of 1e-8 gamma, and lose digits just above it
         params = self.get_params(E)
         if delta_length is not None:
             V = params.v * delta_length / length if length != 0 else params.v
@@ -154,17 +158,17 @@ def stable_cavity_maps() -> None:
                 np.cos(-X4 * beta0 * k + phi) - np.cos(phi)
             )
 
+            # for a gain of either sign, as 26.x's; at none, its zero-crossing and drift limits
             dgamma = V / m_e_GeV
-            if delta_e > 0:
-                r55, t566, t556, t555 = _gain_ratios(g0, g1)
-                T566 = z * t566 / (2 * beta0 * beta1**3 * g0 * g1**3)
-                T556 = beta0 * k * z * dgamma * g0 * t556 * np.sin(phi) / (
-                    beta1**3 * g1**3
-                )
-                T555 = beta0**2 * k**2 * z * dgamma / 2.0 * (
-                    dgamma * t555 / (beta1**3 * g1**3) * np.sin(phi) ** 2
-                    - r55 / (beta1 * g1) * np.cos(phi)
-                )
+            r55, t566, t556, t555 = _gain_ratios(g0, g1)
+            T566 = z * t566 / (2 * beta0 * beta1**3 * g0 * g1**3)
+            T556 = beta0 * k * z * dgamma * g0 * t556 * np.sin(phi) / (
+                beta1**3 * g1**3
+            )
+            T555 = beta0**2 * k**2 * z * dgamma / 2.0 * (
+                dgamma * t555 / (beta1**3 * g1**3) * np.sin(phi) ** 2
+                - r55 / (beta1 * g1) * np.cos(phi)
+            )
         X[4] += T566 * X5 * X5 + T556 * X4 * X5 + T555 * X4 * X4
 
         return X
