@@ -9,6 +9,7 @@ and `Tao manual`_.
 
 import contextlib
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 from typing import Any, ClassVar
 from warnings import warn
@@ -17,6 +18,81 @@ import numpy as np
 from laura.models.simulation import TwissMatchSimulationElement
 from laura.translator.converters.converter import translate_elements
 from laura.translator.utils.functions import sanitize_string
+
+try:
+    from laura.translator.utils.bmad import preload_bmad_gsl
+except ImportError:  # LAURA <= 1.1.5 lacks it; drop once simba requires a newer release
+    def preload_bmad_gsl(libtao: str | None = None) -> None:
+        pass
+
+_tao_threads: int | None = None
+"""The OpenMP thread count every Tao call in this process runs at; see :func:`_tao_openmp`."""
+
+
+@contextlib.contextmanager
+def _tao_openmp(libtao: Any):
+    """
+    Run Tao at the OpenMP thread count of the process's first Tao call, restoring the caller's after.
+
+    Bmad sizes its per-thread random-number states by the thread count at its first draw and never
+    resizes them (``allocate_thread_states``, ``random_mod``), so a larger team later reads past them
+    and can loop forever in ``ran_gauss`` (radiation fluctuations). Other libraries move the count: on
+    a 4-CPU runner ImpactX dropped it to 2 and Wake-T's numba raised it to 4 again.
+
+    Parameters
+    ----------
+    libtao: ctypes.CDLL
+        The loaded libtao; its own OpenMP runtime is found through it.
+    """
+    # ponytail: a Tao opened outside open_tao earlier in the process can size Bmad's states
+    # differently; drop this once Bmad grows them itself
+    global _tao_threads
+    try:
+        get, put = libtao.omp_get_max_threads, libtao.omp_set_num_threads
+    except AttributeError:  # a Bmad built without OpenMP
+        yield
+        return
+    before = get()
+    _tao_threads = _tao_threads or before
+    put(_tao_threads)
+    try:
+        yield
+    finally:
+        put(before)
+
+
+@cache
+def _pinned_tao() -> type:
+    """pytao's ``Tao``, its commands run under :func:`_tao_openmp`."""
+    from pytao import Tao
+
+    class PinnedTao(Tao):
+        def cmd(self, *args, **kwargs):
+            with _tao_openmp(self.so_lib):
+                return super().cmd(*args, **kwargs)
+
+        def cmd_real(self, *args, **kwargs):
+            with _tao_openmp(self.so_lib):
+                return super().cmd_real(*args, **kwargs)
+
+        def cmd_integer(self, *args, **kwargs):
+            with _tao_openmp(self.so_lib):
+                return super().cmd_integer(*args, **kwargs)
+
+    return PinnedTao
+
+
+def open_tao(so_lib: str = "", **kwargs) -> Any:
+    """
+    pytao's ``Tao(so_lib=so_lib, **kwargs)``, every call at one OpenMP thread count
+    (:func:`_tao_openmp`). Open Tao through this, not ``pytao.Tao``.
+    """
+    from pytao.core import init_libtao
+
+    preload_bmad_gsl(so_lib)
+    with _tao_openmp(init_libtao(so_lib or "")[0]):
+        return _pinned_tao()(so_lib=so_lib, **kwargs)
+
 
 from ... import exceptions
 from ...Framework_objects import frameworkLattice
@@ -183,7 +259,8 @@ class bmadLattice(frameworkLattice):
         super().model_post_init(__context)
         self.particle_definition = self.input_particle_definition
         if self.libtao is None:
-            self.libtao = self.executables["tao"][0]
+            libtao = self.executables["tao"][0]
+            self.libtao = libtao if Path(libtao).is_file() else ""
 
     def preProcess(self) -> None:
         """Load the input beam and write it as a Bmad beam file."""
@@ -801,10 +878,8 @@ class bmadLattice(frameworkLattice):
             raise RuntimeError(
                 "Bmad lattice and input beam must be written before tracking"
             )
-        from pytao import Tao
-
         with contextlib.chdir(Path(self.lattice_file).parent):
-            self.tao = Tao(
+            self.tao = open_tao(
                 init_file=Path(self.tao_init_file).name,
                 lattice_file=Path(self.lattice_file).name,
                 beam_init_position_file=Path(self.input_beam_file).name,

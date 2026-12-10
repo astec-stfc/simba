@@ -38,7 +38,7 @@ def xsuite_drift():
     line.particle_ref = xt.Particles(p0c=5e6, mass0=xt.ELECTRON_MASS_EV)
     line.build_tracker()
     matrix = np.asarray(
-        line.compute_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
+        line.get_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
     )
     return matrix, float(line.particle_ref.gamma0[0])
 
@@ -114,7 +114,7 @@ def test_a_circle_has_unit_momentum_compaction():
     line.particle_ref = xt.Particles(p0c=1e9, mass0=xt.ELECTRON_MASS_EV)
     line.build_tracker()
     matrix = np.asarray(
-        line.compute_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
+        line.get_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
     )
     gamma0 = float(line.particle_ref.gamma0[0])
     assert momentum_compaction(
@@ -153,7 +153,7 @@ def fodo():
     line.build_tracker()
     tw = line.twiss(method="4d")
     matrix = np.asarray(
-        line.compute_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
+        line.get_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
     )
     return tw, matrix
 

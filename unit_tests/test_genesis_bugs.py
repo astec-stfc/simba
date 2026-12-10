@@ -7,6 +7,8 @@ from scipy.constants import c
 
 from simba.Codes.Genesis.Genesis import (
     genesis_alter_beam_command,
+    genesis_alter_field_command,
+    genesis_lattice_command,
     genesis_profile_file_command,
     genesis_profile_polynom_command,
     genesis_setup_command,
@@ -89,3 +91,16 @@ def test_camelcase_and_profile_keywords_are_written():
     assert "isTime = 1" in out and "reverse = 0" in out
     assert "c3 = 2.0" in genesis_profile_polynom_command(label="p", c0=1.0, c3=2.0).write_Genesis()
     assert genesis_sort_command().write_Genesis() == "&sort\n&end\n"
+
+
+def test_newer_genesis_keys_are_written_only_when_set():
+    """Older Genesis builds abort on keys they do not know, so defaults write nothing new."""
+    default = genesis_track_command().write_Genesis()
+    assert "fft_fieldsolver" not in default and "periodic" not in default
+    assert "fft_fieldsolver = 1" in genesis_track_command(fft_fieldsolver=True).write_Genesis()
+    lattice = genesis_lattice_command(fielderror=1e-3, orbiterror=True, seed=7).write_Genesis()
+    assert "fielderror = 0.001" in lattice and "orbiterror = 1" in lattice and "seed = 7" in lattice
+    assert "fielderror" not in genesis_lattice_command(zmatch=1.0).write_Genesis()
+    assert genesis_alter_field_command(scale_power=2.0).write_Genesis() == (
+        "&alter_field\n\tscale_power = 2.0\n&end\n"
+    )

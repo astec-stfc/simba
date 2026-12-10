@@ -122,3 +122,17 @@ def test_astra_reader_says_when_astra_wrote_nothing(tmp_path):
         (tmp_path / f"run.{plane}emit.001").touch()
     with pytest.raises(ValueError, match="ASTRA wrote no Xemit statistics for run"):
         twiss().read_astra_twiss_files(str(tmp_path / "run.Zemit.001"))
+
+
+def test_astra_reader_uses_the_rest_mass_it_was_given(tmp_path):
+    """665 keV protons are 35.33 MeV/c; with the electron default it would be ~1.06 MeV/c."""
+    from scipy import constants
+
+    row = [1.0, 1.0, 0.0, 0.5, 0.1, 0.8, 0.0]
+    for plane in "XY":
+        np.savetxt(tmp_path / f"run.{plane}emit.001", [row])
+    np.savetxt(tmp_path / "run.Zemit.001", [[1.0, 1.0, 0.665, 1.0, 1.0, 1.0, 0.0]])
+    t = twiss(rest_mass=constants.m_p)
+    t.read_astra_twiss_files(str(tmp_path / "run.Zemit.001"))
+    assert t.cp.val[0] == pytest.approx(35.33e6, rel=1e-3)
+    assert twiss().E0_eV == pytest.approx(constants.m_e * constants.c**2 / constants.e)
