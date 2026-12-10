@@ -4,6 +4,13 @@ alter_beam:
   lambda: double
   r56: double
 
+alter_field:
+  harm: long
+  scale_power: double
+  spp_phi0: double
+  spp_l: double
+  spp_nsect: long
+
 alter_setup:
   rootname: string
   beamline: string
@@ -103,6 +110,9 @@ lattice:
   instance: int
   add: long
   resolvePeriod: long
+  fielderror: double
+  orbiterror: long
+  seed: long
 
 profile_const:
   label: string
@@ -215,6 +225,12 @@ track:
   field_dump_at_undexit: long
   bunchharm: long
   exclusive_harmonics: long
+  periodic: long
+  fft_fieldsolver: long
+  source_filter: long
+  xcut: double
+  ycut: double
+  sigmoid: double
 
 wake:
   loss: double

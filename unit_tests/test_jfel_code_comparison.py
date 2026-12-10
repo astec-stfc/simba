@@ -12,7 +12,9 @@ roughly 1.4x. The measured numbers are in the comment beside each row so a futur
 reader can see how much slack is actually being given. Absolute values are pinned
 separately in ``test_exit_values`` as a plain regression guard.
 
-Requires the JFEL master lattice; set ``JFEL_MASTER_LATTICE`` to point at it.
+Requires the JFEL master lattice: ``JFEL_MASTER_LATTICE`` if set, else the JFEL folder of an installed
+laura-lattices; skipped, saying so, if neither. ``SIMCODES`` (or the older ``SIMCODES_LOCATION``) sets where the codes
+are, and ``JFEL_CONTAINER_RUNTIME`` the runtime (default docker; ``none`` for native codes).
 """
 import os
 import shutil
@@ -22,8 +24,9 @@ import pytest
 
 import simba.Framework as fw
 import simba.Modules.Beams as rbf
+from helpers import JFEL_MISSING, jfel_master_lattice
 
-pytestmark = pytest.mark.needs_container
+pytestmark = [pytest.mark.needs_container, pytest.mark.local_only]  # the injector is ASTRA
 
 CODES = ("cheetah", "elegant", "madx", "ocelot")
 CSR_CODES = ("elegant", "ocelot")
@@ -34,14 +37,11 @@ N_PARTICLES = 4096
 BUNCH_COMPRESSOR_ANGLE = 0.1
 SEED = 1234
 
-MASTER_LATTICE = os.environ.get(
-    "JFEL_MASTER_LATTICE",
-    os.path.expanduser("~/Documents/laura-lattices-gh/JFEL/"),
-)
+MASTER_LATTICE = jfel_master_lattice()
 _runtime = os.environ.get("JFEL_CONTAINER_RUNTIME", "docker")
 CONTAINER_RUNTIME = None if _runtime.lower() in ("none", "") else _runtime
 
-SIMCODES = os.environ.get("SIMCODES_LOCATION")
+SIMCODES = os.environ.get("SIMCODES") or os.environ.get("SIMCODES_LOCATION")
 
 QUANTITIES = {
     "E": (lambda b: 1e-6 * np.mean(b.Particles.cp), True),
@@ -133,11 +133,11 @@ def _disagreement(a, b, relative):
 @pytest.fixture(scope="module")
 def injector(tmp_path_factory):
     """Track the injector once, for every Linac run to start from."""
-    if not os.path.isdir(MASTER_LATTICE):
-        pytest.skip(f"JFEL master lattice not available at {MASTER_LATTICE}")
+    if MASTER_LATTICE is None:
+        pytest.skip(JFEL_MISSING)
     base = tmp_path_factory.mktemp("jfel")
     directory = str(base / "injector")
-    _make_framework(directory).track(endfile="injector400", check_lattice=False)
+    _make_framework(directory).track(endfile="injector", check_lattice=False)
     return directory
 
 
