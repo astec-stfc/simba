@@ -227,8 +227,8 @@ def compare_multiple_models(model_pairs: list[tuple[Element, Element]]) -> dict:
     """Return a nested dict of changes, by element name, for (old, new) model pairs."""
     all_changes = {}
     for old, new in model_pairs:
-        old_dump = normalize(old.model_dump())
-        new_dump = normalize(new.model_dump())
+        old_dump = normalize(old.model_dump(exclude_computed_fields=True))
+        new_dump = normalize(new.model_dump(exclude_computed_fields=True))
         if old_dump == new_dump:
             all_changes[old.name] = {}
             continue
@@ -247,6 +247,13 @@ def set_deep_attr(obj, dotted_path, value):
     for attr in attrs[:-1]:
         target = getattr(target, attr)
     setattr(target, attrs[-1], value)
+
+def is_computed_field(obj, dotted_path):
+    """True if a dotted path like 'a.b.c' names a pydantic computed (read-only) field."""
+    *parents, leaf = dotted_path.split('.')
+    for attr in parents:
+        obj = getattr(obj, attr, None)
+    return leaf in getattr(type(obj), "model_computed_fields", {})
 
 def flatten_changes_dict(d, parent_key=""):
     """Flatten nested dict keys into a list of (dotted_path, value)."""

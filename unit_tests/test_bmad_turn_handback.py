@@ -9,9 +9,11 @@ import warnings
 import numpy as np
 import pytest
 
-from simba.Codes.Bmad.Bmad import bmadLattice
+from simba.Codes.Bmad.Bmad import bmadLattice, preload_bmad_gsl
 
-BMAD_SO = "/home/xkc85723/Documents/bmad-ecosystem/production/lib/libtao.so"
+from helpers import BMAD_SO
+
+preload_bmad_gsl(BMAD_SO)  # before any Tao; see preload_bmad_gsl
 
 PC = 1e9
 QUAD_L = 0.5
@@ -68,13 +70,13 @@ def _tao(path, **kwargs):
     pytest.importorskip("pytao")
     if not os.path.exists(BMAD_SO):
         pytest.skip("Bmad libtao not installed")
-    from pytao import Tao
+    from simba.Codes.Bmad.Bmad import open_tao
 
     init = f"{os.path.splitext(path)[0]}.init"
     with open(init, "w") as handle:
         handle.write(INIT.format(lattice=os.path.basename(path), npart=NPART))
     with contextlib.chdir(os.path.dirname(path)):
-        return Tao(init_file=init, so_lib=BMAD_SO, noplot=True, **kwargs)
+        return open_tao(init_file=init, so_lib=BMAD_SO, noplot=True, **kwargs)
 
 
 def _write_lattice(directory, name, repeats, geometry, twiss=""):

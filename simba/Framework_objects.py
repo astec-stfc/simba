@@ -2887,6 +2887,28 @@ class frameworkLattice(BaseModel):
         )
 
     @property
+    def field_maps(self) -> bool:
+        """
+        ``tracking: field_maps``: track elements through their field maps where a code
+        that otherwise writes a hard edge or a thin kick can::
+
+            files:
+              LINE:
+                code: xsuite
+                tracking: {field_maps: true}
+
+        Off by default. Read by:
+
+        - Xsuite: solenoids with an on-axis map, as ``SplineBoris`` pieces.
+        - Ocelot: solenoids with an on-axis map, by Runge-Kutta; its linear optics (Twiss)
+          and saved lattice file keep the hard edge.
+        - ImpactX: standing-wave cavities as thick ``RFCavity``, crested by its
+          ``autophase`` (RF focusing, but no RF curvature, as ImpactX pushes the beam
+          through with a linear map), and solenoids with an on-axis map as ``SoftSolenoid``.
+        """
+        return bool(((self.file_block or {}).get("tracking") or {}).get("field_maps", False))
+
+    @property
     def wakefields(self) -> list:
         """All wakefield elements in the lattice."""
         return self.getElementType("wakefield")
@@ -2901,6 +2923,32 @@ class frameworkLattice(BaseModel):
         ]
         wakes = self.getElementType("wakefield")
         return cavities + wakes
+
+    def wake_tables(self, code: str) -> dict:
+        """
+        ``{name: (field, weight)}``: the wake field map of each element of
+        :attr:`wakefields_and_cavity_wakefields` with ``wakefield_enable``, and
+        how many of its table the element adds up to (:func:`wake_weight`).
+        One that will not load is warned of, as ``code`` drops it.
+        """
+        from laura.translator.utils.fields import FieldMap
+        from laura.translator.utils.functions import expand_substitution
+
+        tables = {}
+        for elem in self.wakefields_and_cavity_wakefields:
+            if not getattr(elem.simulation, "wakefield_enable", True):
+                continue
+            field = elem.simulation.wakefield_definition
+            cells = getattr(getattr(elem, "cavity", None), "n_cells", None) or 1
+            if isinstance(field, str):
+                filename = expand_substitution(elem, field, self.global_parameters["master_lattice"])
+                try:
+                    field = FieldMap(filename=filename, n_cells=cells)
+                except Exception as exc:
+                    warn(exceptions.UnreadableWakeWarning(self.objectname, elem.name, filename, exc, code))
+                    continue
+            tables[elem.name] = (field, wake_weight(elem, field))
+        return tables
 
     @property
     def screens(self) -> list:

@@ -10,7 +10,7 @@ except ImportError:
     has_cupy = False
 
 from ... import exceptions
-from ...Framework_objects import frameworkLattice, getGrids, wake_weight
+from ...Framework_objects import frameworkLattice, getGrids
 from ...Modules import Beams as rbf
 from ...Modules.constants import speed_of_light
 from copy import deepcopy
@@ -133,7 +133,10 @@ class xsuiteLattice(frameworkLattice):
     """Cavities are re-phased to the reference every pass; moved by :meth:`bind_rf_phases`."""
 
     rf_phase_sign: ClassVar[float] = 1.0
-    """``lag`` (degrees) moved by this times a phase the reference sees."""
+    """``phase`` moved by this times a phase the reference sees."""
+
+    rf_phase_per_radian: ClassVar[float] = 1.0
+    """Cavity ``phase`` is in radians (the degree-valued ``lag`` is deprecated)."""
 
     otm_convention: ClassVar[str] = "x, px, y, py, zeta, delta"
     """One-turn-map convention"""
@@ -177,6 +180,9 @@ class xsuiteLattice(frameworkLattice):
     end_monitor: Any | None = None
     """The beam at the end of each pass but the last of a multi-pass run; the
     last is :attr:`pout`"""
+
+    touschek: Any = None
+    """Last :meth:`run_touschek_lifetime` result."""
 
     _closed_orbit: Any = None
     """The run's ``find_closed_orbit()``, found once by whichever of
@@ -280,6 +286,8 @@ class xsuiteLattice(frameworkLattice):
                 particle_ref=particle_ref,
                 save=True,
                 turns=self.turns,
+                # only when asked: LAURA 1.1.9 and before have no field_maps here
+                **({"field_maps": True} if self.field_maps else {}),
             )
         self.install_monitors(beam_length)
         self.names = self.line.element_names
@@ -334,6 +342,48 @@ class xsuiteLattice(frameworkLattice):
         return bool(value)
 
     @property
+    def ibs(self) -> str | None:
+        """
+        ``charge: ibs``: an intrabeam-scattering kick once a pass, for a periodic line
+        tracked over turns (:meth:`install_ibs`): ``kinetic``, or the analytical kick
+        from ``nagaitsev`` or ``bjorken-mtingwa`` growth rates (above transition only)::
+
+            charge: {ibs: kinetic, ibs_update_every: 10, ibs_slices: 50}
+
+        Its rates are recomputed from the beam every ``ibs_update_every`` passes (1 by
+        default), with the line density in ``ibs_slices`` bins (50). Off by default.
+        """
+        model = ((self.file_block or {}).get("charge") or {}).get("ibs")
+        model = str(model).strip().lower() if model else ""
+        return model if model not in ("", "off", "none", "false") else None
+
+    def install_ibs(self) -> None:
+        """Put the :attr:`ibs` kick at the start of :attr:`line`, configured from its 4D twiss."""
+        import xfields as xf
+
+        if not self.periodic or self.turns * self.passes_per_turn < 2:
+            warn(f"Line '{self.objectname}': Xsuite's IBS kick needs a periodic line tracked over turns; it is not applied.")
+            return
+        charge = self.file_block.get("charge") or {}
+        slices = int(charge.get("ibs_slices", 50))
+        model = self.ibs
+        if model not in ("kinetic", "nagaitsev", "bjorken-mtingwa", "b&m"):
+            warn(f"Line '{self.objectname}': IBS model '{model}' is not one of kinetic, nagaitsev, bjorken-mtingwa; it is not applied.")
+            return
+        if model != "kinetic" and self.line.twiss(method="4d").slip_factor < 0:
+            warn(f"Line '{self.objectname}': the {model} IBS kick holds only above transition, which this ring is below; the kinetic kick is used instead.")
+            model = "kinetic"
+        if model == "kinetic":
+            kick = xf.IBSKineticKick(num_slices=slices)
+        else:
+            kick = xf.IBSAnalyticalKick(formalism=model, num_slices=slices)
+        # the line method is a deprecated alias of this from xtrack 0.111.2
+        self.line.xfields.ibs_configure(
+            element=kick, name="simba_ibs", at=0.0, update_every=int(charge.get("ibs_update_every", 1)),
+        )
+        self.names = self.line.element_names
+
+    @property
     def single_particle_line(self):
         """:attr:`line` without collective elements, for single-particle tracking (orbit, DA, FMA)."""
         if self.line.iscollective:
@@ -346,16 +396,11 @@ class xsuiteLattice(frameworkLattice):
         scaled by :func:`~simba.Framework_objects.wake_weight`.
         """
         import xtrack as xt
-        from laura.translator.utils.fields import FieldMap
-        from laura.translator.utils.functions import expand_substitution
 
-        wakes = {
-            e.name: e
+        if not any(
+            getattr(e.simulation, "wakefield_enable", True) and e.name in self.line.element_dict
             for e in self.wakefields_and_cavity_wakefields
-            if getattr(e.simulation, "wakefield_enable", True)
-            and e.name in self.line.element_dict
-        }
-        if not wakes:
+        ):
             return
         try:
             import xwakes  # noqa: F401
@@ -363,18 +408,12 @@ class xsuiteLattice(frameworkLattice):
             warn(f"Line '{self.objectname}': Xsuite wakes need xwakes (pip install xwakes); they are dropped.")
             return
         placed = {}
-        for name, elem in wakes.items():
-            field = elem.simulation.wakefield_definition
-            cells = getattr(getattr(elem, "cavity", None), "n_cells", None) or 1
-            if isinstance(field, str):
-                filename = expand_substitution(elem, field, self.global_parameters["master_lattice"])
-                try:
-                    field = FieldMap(filename=filename, n_cells=cells)
-                except Exception as exc:
-                    warn(f"Line '{self.objectname}': could not load {name}'s wake {filename} ({exc}); Xsuite drops it.")
-                    continue
-            exit_s = self.line.get_s_position(name) + self.line[name].length
-            placed[f"{name}_wake"] = (exit_s, _Wake(field, wake_weight(elem, field), self.wake_slices))
+        table = self.line.get_table()
+        for name, (field, weight) in self.wake_tables("Xsuite").items():
+            if name not in self.line.element_dict:
+                continue
+            exit_s = float(table["s_end", name])
+            placed[f"{name}_wake"] = (exit_s, _Wake(field, weight, self.wake_slices))
         env = self.line.env
         for name in placed:
             env.new(name, xt.Marker)
@@ -707,7 +746,7 @@ class xsuiteLattice(frameworkLattice):
 
     def bind_rf_phases(self) -> None:
         """
-        Bind each cavity's ``lag`` to a per-pass staircase in ``t_turn_s``.
+        Add a per-pass staircase in ``t_turn_s`` to each cavity's ``phase``.
 
         Xsuite re-phases cavities to the reference every pass; the staircase makes them run
         as :attr:`rf_mode` asks (see
@@ -731,15 +770,14 @@ class xsuiteLattice(frameworkLattice):
                     "which is not in the Xsuite line. It runs as given."
                 )
                 continue
-            lag = float(self.line.element_dict[name].lag)
-            times, lags = self.pass_staircase(
-                starts, lag + self.rf_phase_shifts(correction)
-            )
+            times, shifts = self.pass_staircase(starts, self.rf_phase_shifts(correction))
             function = f"{name}_simba_rf_phase"
             self.line.functions[function] = xt.FunctionPieceWiseLinear(
-                x=times, y=lags
+                x=times, y=shifts
             )
-            self.line.element_refs[name].lag = self.line.functions[function](
+            phase = self.line.element_refs[name].phase
+            base = phase._expr if phase._expr is not None else float(self.line[name].phase)
+            self.line.element_refs[name].phase = base + self.line.functions[function](
                 self.line.vars["t_turn_s"]
             )
         self.line.enable_time_dependent_vars = True
@@ -772,6 +810,8 @@ class xsuiteLattice(frameworkLattice):
         if self.wakefield_enable and self.trackBeam:
             self.install_wakes()
         self.line.build_tracker(_context=self.context)
+        if self.ibs and self.trackBeam:
+            self.install_ibs()  # before radiation, as it twisses the line
         if self.radiation not in (None, "off"):
             self.line.configure_radiation(model=self.radiation)
         self.line.freeze_energy(state=False, force=True)
@@ -1034,6 +1074,98 @@ class xsuiteLattice(frameworkLattice):
             if int(state[i]) > 0
         )
 
+    def run_touschek_lifetime(
+        self, markers: int = 20, events: int = 10000, acceptance_turns: int = 512,
+        delta_limit: float = 0.1, delta_step: float = 0.002, seed: int | None = None,
+    ):
+        """
+        Touschek lifetime of the input bunch, by xfields' Monte Carlo (Xiao and Borland,
+        as elegant's ``touschekScatter``), on a copy of :attr:`single_particle_line`.
+
+        ``markers`` Touschek markers sit evenly round the ring; the local momentum acceptance
+        at each is found by ``acceptance_turns`` turns of tracking over ``±delta_limit`` in steps
+        of ``delta_step``; ``events`` scattered particles from each are tracked :attr:`turns`
+        turns. The emittances (dispersion removed), bunch length, energy spread and population
+        are the input beam's. CPU-only. Needs RF, and apertures to bound the acceptance.
+
+        Returns
+        -------
+        xfields.TouschekResult | None
+            ``lifetime_tracking`` [s], from the particles lost, and ``lifetime_scattering``,
+            the lower limit from the scattering rate alone. Also kept as :attr:`touschek`.
+        """
+        if not self.rf_voltage:
+            warn(f"Line '{self.objectname}': a Touschek lifetime needs RF (a 6D closed orbit); none is run.")
+            return None
+        import xobjects as xo
+        from xfields.line_tools import XfieldsLineAPI
+
+        if not hasattr(XfieldsLineAPI, "touschek"):
+            warn(f"Line '{self.objectname}': a Touschek lifetime needs xsuite >= 0.66.1 (xfields >= 0.27.5); none is run.")
+            return None
+
+        # on the CPU: xfields' Touschek kernels do not compile for CUDA (stdint.h)
+        line = self.single_particle_line.copy(_context=xo.ContextCpu())
+        line.build_tracker(_context=xo.ContextCpu())
+        line.enable_time_dependent_vars = False
+        line.vars["t_turn_s"] = 0.0
+        if self.reference_at_start is not None:
+            line.particle_ref = self.reference_at_start.copy()
+        length = line.get_length()
+        touschek = line.xfields.touschek
+        names = touschek.install_markers(at=[(i + 1) * length / markers for i in range(markers)])
+        try:
+            twiss = line.twiss(method="6d")
+        except Exception as error:
+            warn(
+                f"Line '{self.objectname}': a Touschek lifetime needs stable longitudinal motion, "
+                f"and Xsuite found no 6D periodic solution ({error}); check the cavity phase "
+                "against transition. None is run."
+            )
+            return None
+        beam = _to_cpu(self.pin)
+        beam = beam.filter(beam.state > 0)
+        nemitt_x = float(np.mean(self.compute_norm_emit_corrected(beam.x, beam.px, beam)))
+        nemitt_y = float(np.mean(self.compute_norm_emit_corrected(beam.y, beam.py, beam)))
+        acceptance = line.get_local_momentum_acceptance(
+            elements=names, twiss=twiss, n_turns=acceptance_turns, nemitt_x=nemitt_x, nemitt_y=nemitt_y,
+            delta_negative_limit=-delta_limit, delta_positive_limit=delta_limit, delta_step_size=delta_step,
+        )
+        widest = np.maximum(-np.asarray(acceptance.delta_neg), np.asarray(acceptance.delta_pos))
+        if np.any(widest >= delta_limit - delta_step / 2):
+            warn(
+                f"Line '{self.objectname}': the momentum acceptance reaches the ±{delta_limit} scanned "
+                "at some markers, so the ring's apertures do not bound it; no Touschek lifetime is run."
+            )
+            return None
+        touschek.configure(
+            local_momentum_acceptance=acceptance, nemitt_x=nemitt_x, nemitt_y=nemitt_y,
+            sigma_z=float(np.std(beam.zeta)), sigma_delta=float(np.std(beam.delta)),
+            bunch_intensity=float(np.sum(beam.weight)), n_scattering_events=events,
+            seed=seed, twiss=twiss, verbose=False,
+        )
+        # xfields draws pairs until enough scatter out of the acceptance, never giving up: leave
+        # out markers where no pair in its sampled box can, as they lose nothing
+        gamma0 = float(line.particle_ref.gamma0[0])
+        reachable = []
+        for name in names:
+            m = line.element_dict[name]
+            spread = m.nz * m.sigma_delta
+            px = m.nx * np.sqrt(m.gemitt_x * (1 + m.alfx**2) / m.betx) + abs(m.dpx) * spread
+            py = m.ny * np.sqrt(m.gemitt_y * (1 + m.alfy**2) / m.bety) + abs(m.dpy) * spread
+            reach = 2 * (gamma0 * np.hypot(np.hypot(px, py), spread / gamma0) + spread)
+            if min(-m.delta_neg, m.delta_pos) < reach:
+                reachable.append(name)
+        if not reachable:
+            warn(
+                f"Line '{self.objectname}': the bunch is too cold for a Touschek scattering to throw a "
+                "particle out of the momentum acceptance anywhere; its Touschek lifetime is unbounded. "
+                "None is run."
+            )
+            return None
+        self.touschek = touschek.run(n_turns=self.turns * self.passes_per_turn, at=reachable)
+        return self.touschek
+
     def find_closed_orbit(self):
         """
         ``line.find_closed_orbit()``, once a run. Without RF there is no
@@ -1044,13 +1176,15 @@ class xsuiteLattice(frameworkLattice):
             if self.rf_voltage:
                 self._closed_orbit = self.line.find_closed_orbit()
             else:
-                self._closed_orbit = self.line.twiss(method="4d").particle_on_co
+                self._closed_orbit = self.line.twiss(method="4d").particle_on_co.copy(
+                    _context=self.context
+                )
         return self._closed_orbit
 
     def read_closed_orbit(self):
         """:meth:`find_closed_orbit`, already called for the one-turn map."""
         try:
-            orbit = self.find_closed_orbit()
+            orbit = _to_cpu(self.find_closed_orbit())
         except Exception as error:
             warn(f"Xsuite found no closed orbit for {self.objectname}: {error}")
             return None
@@ -1080,7 +1214,7 @@ class xsuiteLattice(frameworkLattice):
 
     def read_one_turn_map(self):
         """
-        ``line.compute_R_matrix()``, which finite-differences about the
+        ``line.get_R_matrix()``, which finite-differences about the
         closed orbit.
 
         Returns
@@ -1090,7 +1224,7 @@ class xsuiteLattice(frameworkLattice):
         """
         try:
             closed_orbit = self.find_closed_orbit()
-            result = self.line.compute_R_matrix(particle_on_co=closed_orbit)
+            result = self.line.get_R_matrix(particle_on_co=closed_orbit)
             return np.asarray(result["R_matrix"], dtype=float)
         except Exception as error:
             warn(
