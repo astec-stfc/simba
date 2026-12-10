@@ -50,6 +50,7 @@ command_files_order = [
     "track_first",
     "alter_setup",
     "alter_beam",
+    "alter_field",
     "field_2",
     "sort",
     "track",
@@ -177,6 +178,18 @@ class genesisLattice(frameworkLattice):
     split_element: str = None
     """Element at which to split the lattice for harmonic conversion (one split only)."""
 
+    track_settings: Dict = {}
+    """Extra :class:`genesis_track_command` keys, for every ``&track``, e.g.
+    ``{"fft_fieldsolver": True}``."""
+
+    lattice_settings: Dict = {}
+    """Extra :class:`genesis_lattice_command` keys, e.g. undulator field errors
+    ``{"fielderror": 1e-3, "seed": 7}`` (no ``element``: errors apply to every undulator)."""
+
+    alter_field: Dict = {}
+    """:class:`genesis_alter_field_command` keys; if set, ``&alter_field`` runs before
+    the (second) ``&track``."""
+
     electrons_only: ClassVar[bool] = True
     """FELs are electrons only."""
 
@@ -264,10 +277,11 @@ class genesisLattice(frameworkLattice):
         self.write_setup_file()
         if not self.steady_state:
             self.write_time()
+        lattice = dict(self.lattice_settings)
         if self.match_location:
-            self.commandFiles["lattice"] = genesis_lattice_command(
-                zmatch=self.match_location,
-            )
+            lattice["zmatch"] = self.match_location
+        if lattice:
+            self.commandFiles["lattice"] = genesis_lattice_command(**lattice)
         self.commandFiles["field"] = genesis_field_command(
             power=self.get_field_power(),
             ngrid=self.ngrid,
@@ -275,7 +289,9 @@ class genesisLattice(frameworkLattice):
             waist_size=self.get_waist_size(),
             waist_pos=self.wigglers[0].physical.middle.z - self.startObject.physical.start.z
         )
-        self.commandFiles["track"] = genesis_track_command()
+        self.commandFiles["track"] = genesis_track_command(**self.track_settings)
+        if self.alter_field:
+            self.commandFiles["alter_field"] = genesis_alter_field_command(**self.alter_field)
         if isinstance(self.split_element, str):
             first_wiggler = None
             after_split = False
@@ -290,7 +306,7 @@ class genesisLattice(frameworkLattice):
             gamma0 = self.global_parameters["beam"].beam.centroids.mean_gamma.val
             lambda0_from_und = first_wiggler.period / (2 * gamma0 ** 2) * (1 + first_wiggler.normalized_strength ** 2)
             harmonic_number = int(round(self.fundamental_wavelength / lambda0_from_und))
-            self.commandFiles["track_first"] = genesis_track_command()
+            self.commandFiles["track_first"] = genesis_track_command(**self.track_settings)
             self.commandFiles["alter_setup"] = genesis_alter_setup_command(
                 beamline=f"{self.objectname}_SPLIT_2",
                 delz=first_wiggler.period,
@@ -693,6 +709,15 @@ class genesis_lattice_command(genesisCommandFile):
 
     add: bool = True
     """Add to the existing value rather than overwrite it."""
+
+    fielderror: float | None = None
+    """Relative rms error of the undulator field (4.6.13)."""
+
+    orbiterror: bool | None = None
+    """Kick the orbit to follow the field errors; planar (x) kicks only (4.6.13)."""
+
+    seed: int | None = None
+    """Random seed for :attr:`fielderror` (4.6.13)."""
 
 
 class genesis_time_command(genesisCommandFile):
@@ -1392,3 +1417,49 @@ class genesis_track_command(genesisCommandFile):
 
     bunchharm: int = Field(default=1, ge=1)
     """Bunching harmonic for output."""
+
+    periodic: bool | None = None
+    """Periodic time window: radiation slipping out re-enters from the other side (4.6.13)."""
+
+    fft_fieldsolver: bool | None = None
+    """FFT field solver instead of ADI; better for divergent modes, ~3x slower (4.6.12)."""
+
+    source_filter: bool | None = None
+    """Filter the field source term with a 2D sigmoid; FFT solver only (4.6.12)."""
+
+    xcut: float | None = None
+    """Relative x spatial-frequency cut of :attr:`source_filter`; 1 is half the maximum."""
+
+    ycut: float | None = None
+    """Relative y spatial-frequency cut of :attr:`source_filter`."""
+
+    sigmoid: float | None = None
+    """Relative steepness of the :attr:`source_filter` sigmoid."""
+
+
+class genesis_alter_field_command(genesisCommandFile):
+    """
+    ``&alter_field`` namelist (4.6.13): scale the radiation power or apply a spiral
+    phase plate. Unset fields are not written, so Genesis uses its defaults.
+    """
+
+    objectname: str = "alter_field"
+    """Name of the namelist object."""
+
+    objecttype: str = "alter_field"
+    """Type of the namelist object."""
+
+    harm: int | None = None
+    """Harmonic of the field to alter."""
+
+    scale_power: float | None = None
+    """Factor to scale the radiation power by."""
+
+    spp_phi0: float | None = None
+    """Global phase shift [rad]."""
+
+    spp_l: float | None = None
+    """Spiral phase plate angular momentum: adds ``spp_l`` times the azimuthal angle."""
+
+    spp_nsect: int | None = None
+    """Model the spiral phase plate as this many discrete sections."""

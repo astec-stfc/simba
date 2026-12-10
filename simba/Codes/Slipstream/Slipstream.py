@@ -68,19 +68,24 @@ class slipstreamLattice(frameworkLattice):
         bool
             Always True
         """
-        from slipstream.tracking.native.laura_import import _to_element_spec  # ponytail: no public name yet
+        try:
+            from slipstream.tracking.native.laura_import import laura_element_specs
+        except ImportError:  # slipstream <= 1.2.2 (deflectors as RF, no correctors); drop with that pin
+            from slipstream.tracking.native.laura_import import _to_element_spec
+
+            def laura_element_specs(record, load_wakes):
+                spec = _to_element_spec(record, load_wakes=load_wakes)
+                return [] if spec is None else [spec]
 
         outputs = {flatten_occurrence(e.name) for e in self.screens_and_markers_and_bpms}
         self.specs, self.marks = [], {}
         for record in self.section.to_slipstream():
             if record.name in outputs:
                 self.marks[record.name] = len(self.specs)
-            spec = _to_element_spec(record, load_wakes=self.wakefield_enable)
-            if spec is None:
-                continue
-            if self.csr_enable and spec.kind == "bend":
-                spec = replace(spec, csr=True)
-            self.specs.append(spec)
+            for spec in laura_element_specs(record, load_wakes=self.wakefield_enable):
+                if self.csr_enable and spec.kind == "bend":
+                    spec = replace(spec, csr=True)
+                self.specs.append(spec)
         self.marks[self.end] = len(self.specs)  # the exit of the last element, not its entrance
         return True
 
