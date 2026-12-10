@@ -145,7 +145,8 @@ ASTRA (with its generator) and the serial CSRTrack are single Linux x86-64 binar
     simba-codes fetch
 
 RF-Track is pip-installed into the Python running ``simba-codes`` (on any platform), unless it is already installed;
-``--no-rftrack`` skips it. ASTRA and CSRTrack go to ``$SIMCODES``, or ``~/.local/share/simba/simcodes`` (``--simcodes`` gives another directory), in the
+``--no-rftrack`` skips it. ``--codes ASTRA`` (or ``--codes CSRTrack``) downloads only that one, so a page that is
+down does not hold up, or fail, a fetch that does not need it. ASTRA and CSRTrack go to ``$SIMCODES``, or ``~/.local/share/simba/simcodes`` (``--simcodes`` gives another directory), in the
 layout :mod:`SIMBA` expects, and :mod:`SIMBA` looks in ``~/.local/share/simba/simcodes`` when no other SimCodes
 directory is given or found. Both come from DESY's pages and only from there: DESY allows their free non-commercial
 use but not passing them on, so neither :mod:`SIMBA` nor the simcodes images carry copies. DESY's pages are down at

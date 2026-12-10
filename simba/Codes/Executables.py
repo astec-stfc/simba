@@ -573,11 +573,15 @@ def main(argv=None) -> None:
         help=f"where to put ASTRA and CSRTrack (default: $SIMCODES, else {FETCHED_SIMCODES})",
     )
     fetch.add_argument("--no-rftrack", action="store_true", help="do not pip-install RF-Track")
+    fetch.add_argument(
+        "--codes", nargs="+", choices=("ASTRA", "CSRTrack"), default=["ASTRA", "CSRTrack"],
+        help="which of ASTRA and CSRTrack to download (default: both)",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "fetch":
         try:
-            fetch_codes(args.simcodes, rftrack=not args.no_rftrack)
+            fetch_codes(args.simcodes, rftrack=not args.no_rftrack, codes=args.codes)
         except RuntimeError as error:
             sys.exit(str(error))
         return

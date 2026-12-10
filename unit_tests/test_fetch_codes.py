@@ -111,3 +111,14 @@ def test_rftrack_is_pip_installed_into_this_python(pip, monkeypatch):
     pip.returncode = 1
     with pytest.raises(RuntimeError, match="pip install RF-Track"):
         fc.fetch_rftrack()
+
+
+def test_cli_codes_picks_which_to_download(monkeypatch):
+    from simba.Codes.Executables import main
+    calls = []
+    monkeypatch.setattr(fc, "fetch_codes", lambda simcodes, rftrack, codes: calls.append(codes))
+    main(["fetch", "--codes", "ASTRA"])
+    main(["fetch"])
+    assert calls == [["ASTRA"], ["ASTRA", "CSRTrack"]]
+    with pytest.raises(SystemExit):
+        main(["fetch", "--codes", "astra"])
