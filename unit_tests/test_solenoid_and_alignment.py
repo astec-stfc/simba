@@ -250,7 +250,7 @@ def test_xsuite_finds_the_closed_orbit_of_a_misaligned_ring_without_rf(tmp_path,
     assert orbit[5] == pytest.approx(0.0, abs=1e-15)
     particle = ring.find_closed_orbit().copy()
     ring.line.track(particle)
-    assert [particle.x[0], particle.px[0]] == pytest.approx(orbit[:2], abs=1e-12)
+    assert [float(particle.x[0]), float(particle.px[0])] == pytest.approx(orbit[:2], abs=1e-12)
     assert ring.ring_parameters().get("tune_x") is not None
 
 

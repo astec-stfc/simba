@@ -12,9 +12,31 @@ from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Dipole, Drift, Marker, Quadrupole, RFCavity
 from laura.models.element_list import MachineModel
 from simba.Framework_objects import frameworkLattice
+from simba.Codes.Executables import resolve_on_path
 
 ELEGANT = shutil.which("elegant")
+# a local Bmad build if there is one, else the environment's own (conda-forge bmad); tests skip if neither exists
+BMAD_SO = resolve_on_path([os.path.expanduser("~/Documents/bmad-ecosystem/production/lib/libtao.so")], "tao")[0]
 needs_elegant = pytest.mark.skipif(ELEGANT is None, reason="elegant is not installed")
+
+JFEL_MISSING = "JFEL master lattice not found: set JFEL_MASTER_LATTICE to laura-lattices' JFEL folder, or install laura-lattices"
+
+
+def jfel_master_lattice():
+    """The JFEL master lattice folder, ending in a separator, or None.
+
+    ``JFEL_MASTER_LATTICE`` if it is set, else the JFEL folder of an installed laura-lattices
+    (``pip install git+https://github.com/astec-stfc/laura-lattices``).
+    """
+    path = os.environ.get("JFEL_MASTER_LATTICE")
+    if not path:
+        try:
+            from laura_lattices import JFEL
+        except ImportError:
+            return None
+        path = os.path.dirname(JFEL.layout)
+    path = os.path.join(os.path.expanduser(path), "")
+    return path if os.path.isdir(path) else None
 
 
 def skip_missing(code):

@@ -13,7 +13,7 @@ of input and output distributions.
 
 The codes currently supported by ``SIMBA`` are:
 
-* [ASTRA](https://www.desy.de/~mpyflo/)
+* [ASTRA](https://mpy.desy.de/astra/)
 * [GPT](https://pulsar.nl/)
 * [ELEGANT](https://www.aps.anl.gov/Accelerator-Operations-Physics/Software)
 * [Ocelot](https://github.com/ocelot-collab/ocelot)
