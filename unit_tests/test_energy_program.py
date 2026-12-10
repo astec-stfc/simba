@@ -22,12 +22,15 @@ def ramped_quadrupole():
 
 
 def sample(line, t):
-    """`(p0c, k1, px)` after one pass at program time `t`."""
+    """`(p0c, k1, px)` after one pass at program time `t`.
+
+    `p0c` is the particles' own: xtrack >= 0.120 no longer writes the program's
+    momentum into `line.particle_ref`."""
     line.vars["t_turn_s"] = t
     particles = line.build_particles(x=1e-3, px=0, y=0, py=0)
     line.track(particles)
     return (
-        float(line.particle_ref.p0c[0]),
+        float(particles.p0c[0]),
         float(line["q"].k1),
         float(particles.px[0]),
     )
