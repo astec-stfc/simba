@@ -392,8 +392,8 @@ class xsuiteLattice(frameworkLattice):
 
     def install_wakes(self) -> None:
         """
-        Put an xwakes wake at the exit of each element with an active wake. The
-        table is per cell, so it is scaled by ``n_cells``.
+        Put an xwakes wake at the exit of each element with an active wake,
+        scaled by :func:`~simba.Framework_objects.wake_weight`.
         """
         import xtrack as xt
 
@@ -409,11 +409,11 @@ class xsuiteLattice(frameworkLattice):
             return
         placed = {}
         table = self.line.get_table()
-        for name, (field, cells) in self.wake_tables("Xsuite").items():
+        for name, (field, weight) in self.wake_tables("Xsuite").items():
             if name not in self.line.element_dict:
                 continue
             exit_s = float(table["s_end", name])
-            placed[f"{name}_wake"] = (exit_s, _Wake(field, cells, self.wake_slices))
+            placed[f"{name}_wake"] = (exit_s, _Wake(field, weight, self.wake_slices))
         env = self.line.env
         for name in placed:
             env.new(name, xt.Marker)

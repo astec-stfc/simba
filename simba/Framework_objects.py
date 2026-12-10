@@ -345,6 +345,18 @@ def _charged_species(carried: dict | None) -> list:
     return [name for name, b in (carried or {}).items() if rbf.SPECIES[b.species][1] != 0]
 
 
+def wake_weight(element, field) -> float:
+    """
+    How many wake tables an element adds up to:
+    ``length / reference_length`` for a table over that length of structure
+    (a fraction for a per-module table on each of its cavities), else once per cell.
+    """
+    reference_length = getattr(field, "reference_length", None)
+    if reference_length:
+        return element.physical.length / reference_length
+    return getattr(getattr(element, "cavity", None), "n_cells", None) or 1
+
+
 class frameworkLattice(BaseModel):
     """
     A line of elements and groups tracked by one code: writing, running and post-processing it.
@@ -2914,9 +2926,10 @@ class frameworkLattice(BaseModel):
 
     def wake_tables(self, code: str) -> dict:
         """
-        ``{name: (field, n_cells)}``: the wake field map of each element of
-        :attr:`wakefields_and_cavity_wakefields` with ``wakefield_enable``, its
-        table per cell. One that will not load is warned of, as ``code`` drops it.
+        ``{name: (field, weight)}``: the wake field map of each element of
+        :attr:`wakefields_and_cavity_wakefields` with ``wakefield_enable``, and
+        how many of its table the element adds up to (:func:`wake_weight`).
+        One that will not load is warned of, as ``code`` drops it.
         """
         from laura.translator.utils.fields import FieldMap
         from laura.translator.utils.functions import expand_substitution
@@ -2934,7 +2947,7 @@ class frameworkLattice(BaseModel):
                 except Exception as exc:
                     warn(exceptions.UnreadableWakeWarning(self.objectname, elem.name, filename, exc, code))
                     continue
-            tables[elem.name] = (field, cells)
+            tables[elem.name] = (field, wake_weight(elem, field))
         return tables
 
     @property
