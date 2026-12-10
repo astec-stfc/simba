@@ -196,5 +196,8 @@ def write_astra_beam_file(
     if isinstance(normaliseZ, (int, float)):
         array[0, 2] += normaliseZ
     array[1:, 5] = array[1:, 5] - ref_particle[5]
-    array[0, 6] = array[0, 6] + ref_particle[6]
+    # clocks too. Not ref_particle[6]: openPMD's reference particle has t in s, not ns
+    array[1:, 6] = array[1:, 6] - array[0, 6]
+    if self._beam.toffset is not None:  # read from ASTRA: t is relative to the reference, whose clock is here
+        array[0, 6] += 1e9 * float(self._beam.toffset)
     np.savetxt(filename, array, fmt=("%.12e",) * 8 + ("%d", "%d"))

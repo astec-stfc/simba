@@ -8,6 +8,7 @@ from functools import cache
 import numpy as np
 import pytest
 
+from simba.Codes.Bmad.Bmad import preload_bmad_gsl
 from simba.Modules.Matrices import (
     fractional_tune,
     momentum_compaction,
@@ -47,7 +48,7 @@ def xsuite_ring():
     line.build_tracker()
     tw = line.twiss(method="4d")
     matrix = np.asarray(
-        line.compute_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
+        line.get_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
     )
     return matrix, tw
 
@@ -116,7 +117,9 @@ def madx_ring(bend=()):
     return total, madx.table.summ
 
 
-BMAD_SO = "/home/xkc85723/Documents/bmad-ecosystem/production/lib/libtao.so"
+from helpers import BMAD_SO
+
+preload_bmad_gsl(BMAD_SO)  # before any Tao; see preload_bmad_gsl
 
 
 def bmad_ring_file(rf=False):
@@ -144,9 +147,9 @@ def bmad_ring():
     pytest.importorskip("pytao")
     if not os.path.exists(BMAD_SO):
         pytest.skip("Bmad libtao not installed")
-    from pytao import Tao
+    from simba.Codes.Bmad.Bmad import open_tao
 
-    tao = Tao(lattice_file=bmad_ring_file(), so_lib=BMAD_SO, noplot=True)
+    tao = open_tao(lattice_file=bmad_ring_file(), so_lib=BMAD_SO, noplot=True)
 
     def tunes():
         out = {}
@@ -407,9 +410,7 @@ def test_ocelot_reports_the_tune_through_simba_not_just_through_ocelot():
 
 def test_bmad_chromaticity_survives_a_live_cavity():
     """With RF on, Tao's 6D closed orbit pins ``pz``, so the finite difference read zero."""
-    from pytao import Tao
-
-    from simba.Codes.Bmad.Bmad import bmadLattice
+    from simba.Codes.Bmad.Bmad import bmadLattice, open_tao
 
     expected = bmad_ring()  # no cavity
     path = bmad_ring_file(rf=True)
@@ -420,7 +421,7 @@ def test_bmad_chromaticity_survives_a_live_cavity():
         objectname = "ring"
         lattice_file = path
         chromaticity_delta = 1e-4
-        tao = Tao(lattice_file=path, so_lib=BMAD_SO, noplot=True)
+        tao = open_tao(lattice_file=path, so_lib=BMAD_SO, noplot=True)
 
     lattice = FakeBmad()
     summary = lattice.read_optics_summary()

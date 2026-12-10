@@ -125,7 +125,7 @@ class rftrackLattice(frameworkLattice):
                 space_charge_engine,
             )
 
-            # RF-Track 2.7.4 tracks with its global engine; Lattice.set_sc_engine is ignored
+            # RF-Track tracks with its global engine; Lattice.set_sc_engine is ignored (2.7.4, 2.8.0)
             rft.cvar.SC_engine = space_charge_engine(self.pin.size())
             length = self.lattice.get_length()
             self.lattice.distribute_sc_nsteps(max(1, math.ceil(length / self.space_charge_step)))
