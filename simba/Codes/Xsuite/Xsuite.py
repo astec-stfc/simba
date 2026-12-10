@@ -675,14 +675,24 @@ class xsuiteLattice(frameworkLattice):
         self.names = self.line.element_names
 
     def set_linac_clock(self) -> None:
-        """:attr:`linac_clock`: the reference's time of flight, element by element; its momentum steps at each ``ReferenceEnergyIncrease``."""
-        from xtrack import ReferenceEnergyIncrease
+        """
+        :attr:`linac_clock`: the reference's time of flight, element by element. Each
+        ``ReferenceEnergyIncrease`` step is gained along its nearest cavity, linearly: LAURA's line
+        crosses a cavity at a mean momentum between two steps, then its ``ZetaShift`` puts the bunch
+        back on that ramp.
+        """
+        from xtrack import Cavity, ReferenceEnergyIncrease
 
         mass = float(self.line.particle_ref.mass0)
         s = np.append(self.line.get_s_elements(), self.line.get_length())
         steps = [e.Delta_p0c if isinstance(e, ReferenceEnergyIncrease) else 0.0 for e in self.line.elements]
-        energy = np.hypot(self.reference_start[2] + np.cumsum([0.0, *steps]), mass)
-        self.linac_clock = reference_clock(np.diff(s), np.diff(energy), mass, self.reference_start)
+        gains = np.diff(np.hypot(self.reference_start[2] + np.cumsum([0.0, *steps]), mass))
+        cavities = [i for i, e in enumerate(self.line.elements) if isinstance(e, Cavity)]
+        # nearest by index; a cavity sliced into thin kicks would gain at one of them
+        for i in np.flatnonzero(gains) if cavities else []:
+            gain, gains[i] = gains[i], 0.0
+            gains[min(cavities, key=lambda j: abs(j - i))] += gain
+        self.linac_clock = reference_clock(np.diff(s), gains, mass, self.reference_start)
 
     @property
     def revolution_period(self) -> float:
