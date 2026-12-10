@@ -2115,7 +2115,7 @@ class frameworkDirectory(BaseModel):
             self.twiss = rtf.twiss(rest_mass=rest_mass)
         else:
             self.beams = None
-            self.twiss = rtf.twiss()
+            self.twiss = rtf.twiss(rest_mass=self.rest_mass)
         if self.wavefronts:
             self.wavefronts = rwf.load_directory(directory)
         if self.twiss:
