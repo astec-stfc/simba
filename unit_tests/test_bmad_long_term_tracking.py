@@ -121,14 +121,21 @@ def test_the_frequency_map_is_xsuites_under_a_program(tmp_path, seed_beam):
 
 
 def test_the_dynamic_aperture_is_xsuites(tmp_path, seed_beam):
-    """The same losses on the same turns, from the same rays, behind a sextupole."""
+    """The same survivors from the same rays behind a sextupole, and the same losses to a turn.
+
+    Bmad tracks exactly; Xsuite's default drifts and quadrupoles are paraxial, 4e-5 m from Bmad after
+    one turn from (0, 20 mm) (5e-6 m with exact drifts and 50 kicks). The sextupole grows that to
+    -1.01 m against -0.84 m on turn 4, across the 1 m aperture, so Bmad loses that ray a turn sooner."""
     tracking = {"turns": 64, "dynamic_aperture": {"nx": 6, "n_lines": 3, "x_max": 0.02, "y_max": 0.02}}
     bmad, xsuite = (
         _tracked(tmp_path / code, code, tracking, seed_beam, k2l=20.0)["FODO"].run_dynamic_aperture()
         for code in ("bmad", "xsuite")
     )
     assert 0 < sum(turns == 64 for *_, turns in bmad) < len(bmad), "the rays must straddle the aperture"
-    assert bmad == xsuite
+    assert [(x, y) for x, y, _ in bmad] == [(x, y) for x, y, _ in xsuite]
+    bmad_turns, xsuite_turns = (np.array([turns for *_, turns in result]) for result in (bmad, xsuite))
+    np.testing.assert_array_equal(bmad_turns == 64, xsuite_turns == 64)
+    np.testing.assert_allclose(bmad_turns, xsuite_turns, rtol=0, atol=1)
 
 
 def test_a_long_ramper_is_read_whole(tmp_path):
