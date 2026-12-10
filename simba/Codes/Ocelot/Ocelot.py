@@ -201,6 +201,13 @@ class ocelotLattice(frameworkLattice):
     smooth_param: float = 0.01
     """LSC smoothing parameter."""
 
+    lsc_bounds: List[float] | None = None
+    """The central slice LSC takes the beam size from, in bunch lengths;
+    None leaves Ocelot's ``[-0.4, 0.4]``."""
+
+    lsc_step_profile: bool = False
+    """LSC for a uniform transverse profile, rather than a Gaussian."""
+
     lsc: bool = True
     """Enable LSC."""
 
@@ -303,7 +310,10 @@ class ocelotLattice(frameworkLattice):
         fast_lattice_files()
         with exceptions.one_edge_order_warning(self.objectname):
             self.lat_obj = self.section.to_ocelot(
-                save=True, Brho=self.rigidity(self.reference_p0c)
+                save=True,
+                Brho=self.rigidity(self.reference_p0c),
+                # only when asked: LAURA 1.1.9 and before have no field_maps here
+                **({"field_maps": True} if self.field_maps else {}),
             )
         self.replace_negative_drifts()
         if self.tw_focusing:
@@ -1099,6 +1109,9 @@ class ocelotLattice(frameworkLattice):
         from ocelot.cpbd.sc import LSC
         lsc = LSC()
         lsc.smooth_param = self.smooth_param
+        lsc.step_profile = self.lsc_step_profile
+        if self.lsc_bounds is not None:
+            lsc.bounds = list(self.lsc_bounds)
         return lsc
 
     def physproc_sc(self, grids: List[int]) -> "SpaceCharge":

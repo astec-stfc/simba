@@ -13,7 +13,8 @@ build:
       cheetah-accelerator \
       soliday.sdds \
       Wake-T \
-      laura-accelerator
+      laura-accelerator \
+      "ocelot-collab>=26.6.1"
 
 requirements:
   host:
@@ -39,7 +40,6 @@ requirements:
     - mpl-axes-aligner
     - pyqt
     - pyqtgraph
-    - ocelot-desy
     - openpmd-beamphysics
     - xsuite
     - impactx

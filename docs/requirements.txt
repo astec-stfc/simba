@@ -11,7 +11,7 @@ mpl-axes-aligner>=1.1
 fastKDE>=2.1.5
 pydantic>=2.5.3
 attrs>=23.2.0
-ocelot-desy>=25.06.0
+ocelot-collab>=26.6.1
 easygdf>=2.1.1
 soliday.sdds
 numexpr>=2.11.0
