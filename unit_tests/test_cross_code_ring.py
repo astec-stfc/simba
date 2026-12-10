@@ -147,9 +147,9 @@ def bmad_ring():
     pytest.importorskip("pytao")
     if not os.path.exists(BMAD_SO):
         pytest.skip("Bmad libtao not installed")
-    from pytao import Tao
+    from simba.Codes.Bmad.Bmad import open_tao
 
-    tao = Tao(lattice_file=bmad_ring_file(), so_lib=BMAD_SO, noplot=True)
+    tao = open_tao(lattice_file=bmad_ring_file(), so_lib=BMAD_SO, noplot=True)
 
     def tunes():
         out = {}
@@ -410,9 +410,7 @@ def test_ocelot_reports_the_tune_through_simba_not_just_through_ocelot():
 
 def test_bmad_chromaticity_survives_a_live_cavity():
     """With RF on, Tao's 6D closed orbit pins ``pz``, so the finite difference read zero."""
-    from pytao import Tao
-
-    from simba.Codes.Bmad.Bmad import bmadLattice
+    from simba.Codes.Bmad.Bmad import bmadLattice, open_tao
 
     expected = bmad_ring()  # no cavity
     path = bmad_ring_file(rf=True)
@@ -423,7 +421,7 @@ def test_bmad_chromaticity_survives_a_live_cavity():
         objectname = "ring"
         lattice_file = path
         chromaticity_delta = 1e-4
-        tao = Tao(lattice_file=path, so_lib=BMAD_SO, noplot=True)
+        tao = open_tao(lattice_file=path, so_lib=BMAD_SO, noplot=True)
 
     lattice = FakeBmad()
     summary = lattice.read_optics_summary()
