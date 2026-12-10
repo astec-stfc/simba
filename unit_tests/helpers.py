@@ -17,7 +17,18 @@ from simba.Codes.Executables import resolve_on_path
 ELEGANT = shutil.which("elegant")
 # a local Bmad build if there is one, else the environment's own (conda-forge bmad); tests skip if neither exists
 BMAD_SO = resolve_on_path([os.path.expanduser("~/Documents/bmad-ecosystem/production/lib/libtao.so")], "tao")[0]
+BMAD_LTT = resolve_on_path(
+    [os.path.expanduser("~/Documents/bmad-ecosystem/production/bin/long_term_tracking")], "long_term_tracking"
+)[0]
 needs_elegant = pytest.mark.skipif(ELEGANT is None, reason="elegant is not installed")
+
+
+def use_local_bmad(framework, line="FODO"):
+    """Point ``line`` at the local Bmad build, its turns too; skip if it is not built."""
+    if not os.path.exists(BMAD_LTT):
+        pytest.skip("Bmad is not built")
+    framework[line].libtao = BMAD_SO
+    framework.executables.long_term_tracking = [BMAD_LTT]
 
 JFEL_MISSING = "JFEL master lattice not found: set JFEL_MASTER_LATTICE to laura-lattices' JFEL folder, or install laura-lattices"
 

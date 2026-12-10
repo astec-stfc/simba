@@ -33,10 +33,23 @@ jobs:
         with:
           pixi-version: v0.84.2
           locked: true  # fail if pixi.lock is out of date with pixi.toml
+          # the steps below run in the environment directly: `pixi run` would put the locked LAURA back
+          activate-environment: true
 
-      # - run: pixi run fetch
-      - run: pixi run check
-      - run: pixi run test -v
+      - name: Use LAURA's branch of the same name, if there is one
+        run: |
+          laura=https://github.com/astec-stfc/laura.git
+          branch="${{ github.head_ref || github.ref_name }}"
+          if git ls-remote --exit-code --heads "$laura" "$branch" >/dev/null; then
+            release=$(git ls-remote --tags --sort=-v:refname "$laura" 'v*' | grep -v '\^{}' | head -1 | sed 's|.*refs/tags/v||')
+            export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LAURA_ACCELERATOR="$release+$(echo "$branch" | tr -c '[:alnum:]\n' '.')"
+            python -m ensurepip  # pixi installs PyPI packages with uv, so the environment has no pip
+            python -m pip install "laura-accelerator @ git+$laura@$branch"
+          fi
+
+      # - run: simba-codes fetch --no-rftrack
+      - run: simba-codes check
+      - run: pytest unit_tests -v -m "not needs_container"
 
   conda:
     runs-on: ubuntu-latest
