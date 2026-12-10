@@ -5,7 +5,7 @@ See `ASTRA manual`_.
 The namelist headers (``AstraNewRun``, ``AstraCharge``, ...) live in
 :mod:`laura.translator.converters.codes.astra`.
 
-    .. _ASTRA manual: https://www.desy.de/~mpyflo/Astra_manual/Astra-Manual_V3.2.pdf
+    .. _ASTRA manual: https://mpy.desy.de/sites/sites_desygroups/sites_extern/site_mpy/content/e329535/e329667/Astra-Manual_V3.2.pdf
 """
 
 import os

@@ -3,7 +3,7 @@ SIMBA Cheetah module: builds and tracks a Cheetah segment. See `Cheetah github`_
 
     .. _Cheetah github: https://github.com/desy-ml/cheetah
 """
-from ...Framework_objects import frameworkLattice
+from ...Framework_objects import frameworkLattice, getGrids
 from ...FrameworkHelperFunctions import set_deep_attr
 from ...Modules import Beams as rbf
 from ...Modules.gradients import lab_array, lab_coordinates, write_gradients
@@ -72,6 +72,9 @@ class cheetahLattice(frameworkLattice):
     trackBeam: bool = True
     """Flag to indicate whether to track the beam"""
 
+    space_charge_step: float = 0.1
+    """Metres between space-charge kicks (``charge: space_charge_mode: 3d``), as for Xsuite"""
+
     segment: Any | None = None
     """The lattice as a Cheetah `Segment`_
 
@@ -122,8 +125,46 @@ class cheetahLattice(frameworkLattice):
         """
         if choose_cheetah_tracking_method:
             self.section.cheetah_tracking_method = self.cheetahglobal["cheetah_tracking_method"]
-        self.segment = self.section.to_cheetah(Brho=self.rigidity(self.reference_p0c))
+        if "cheetah_patches" in type(self.section).model_fields:  # a LAURA with layout patches for Cheetah
+            self.section.cheetah_patches = bool(self.cheetahglobal["cheetah_patches"])
+        self.segment = self.build_segment()
         return True
+
+    def build_segment(self) -> Any:
+        """The section as a Cheetah segment, with :meth:`with_space_charge` if the line asks for ``3d``."""
+        segment = self.section.to_cheetah(Brho=self.rigidity(self.reference_p0c))
+        if self.space_charge_mode == "3d" and self.trackBeam:
+            segment = self.with_space_charge(segment)
+        return segment
+
+    def with_space_charge(self, segment: Any) -> Any:
+        """
+        ``segment`` with a Cheetah ``SpaceChargeKick`` at the middle of each slice, slices no
+        longer than :attr:`space_charge_step`. An element Cheetah cannot split (a dipole, a
+        cavity) takes half its kick either side. Grids are sized for the beam in :meth:`run`.
+        """
+        from cheetah import Segment, SpaceChargeKick
+        from torch import float64, tensor
+
+        def kick(length):
+            return SpaceChargeKick(effect_length=tensor(length, dtype=float64), dtype=float64)
+
+        elements = []
+        for e in segment.elements:
+            length = float(e.length)
+            if length <= 0:  # markers, screens, and the negative drifts of overlaps
+                elements.append(e)
+                continue
+            n = int(np.ceil(length / self.space_charge_step - 1e-9))
+            halves = [] if isinstance(e, Segment) else e.split(
+                tensor(length / (2 * n) * (1 + 1e-9), dtype=float64)
+            )
+            if len(halves) == 2 * n:
+                for first, second in zip(halves[::2], halves[1::2]):
+                    elements += [first, kick(2 * float(first.length)), second]
+            else:
+                elements += [kick(length / 2), e, kick(length / 2)]
+        return Segment(elements=elements, name=segment.name)
 
     def write(self) -> None:
         """Build :attr:`segment` and save it as JSON to `master_subdir`."""
@@ -141,6 +182,9 @@ class cheetahLattice(frameworkLattice):
         self.load_input_beam(prefix, self.particle_definition)
         self.hdf5_to_openpmd()
         self.reference_start = (self.reference_t0, float(self.pin.s), self.reference_p0c)
+        mode = self.space_charge_mode
+        if mode not in self.space_charge_modes_off + ("3d",):
+            warn(exceptions.SpaceChargeModeWarning(self.objectname, "Cheetah", mode, "'3d'"))
 
     def hdf5_to_openpmd(self, prefix="", write=True) -> None:
         """
@@ -170,7 +214,13 @@ class cheetahLattice(frameworkLattice):
 
     def run(self) -> None:
         """Track :attr:`pin` and set :attr:`pout` (and :attr:`tws` if ``save_twiss``, :attr:`tangents` if there are any gradients)."""
+        from cheetah import SpaceChargeKick
+
         pin = deepcopy(self.pin)
+        grid = getGrids().getGridSizes(len(pin.particles))
+        for element in self.segment.flattened().elements:
+            if isinstance(element, SpaceChargeKick):
+                element.grid_shape = (grid, grid, grid)
         if choose_cheetah_tracking_method and self.cheetahglobal["cheetah_tracking_method"] == "auto":
             choose_cheetah_tracking_method(self.segment, pin)
         self.pout = self.segment.track(pin)
@@ -205,7 +255,7 @@ class cheetahLattice(frameworkLattice):
         try:
             for v in (value + step, value - step):
                 set_deep_attr(element, key, v)
-                segment = self.section.to_cheetah(Brho=self.rigidity(self.reference_p0c))
+                segment = self.build_segment()  # the same structure as self.segment, so the same paths
                 buffers.append(dict(segment.named_buffers()))
         finally:
             set_deep_attr(element, key, value)
@@ -283,7 +333,7 @@ class cheetahLattice(frameworkLattice):
                 for k in twiss_keys:
                     twiss[k].append(getattr(beam, k))
             beams = {
-                e.name: cheetah_lab_coordinates(e.get_read_beam(), E0, clock)
+                self.laura_name(e): cheetah_lab_coordinates(e.get_read_beam(), E0, clock)
                 for e in segment.elements if isinstance(e, Screen)
             }
             if not end_is_screen:
@@ -368,20 +418,31 @@ class cheetahLattice(frameworkLattice):
         if name == self.end:
             self.global_parameters["beam"] = beam
 
+    def laura_name(self, element: Any) -> str:
+        """
+        A Cheetah element's LAURA name: the ``metadata["laura_name"]`` LAURA writes, else its
+        sanitised name matched back against :attr:`elementObjects`.
+        """
+        name = (getattr(element, "metadata", None) or {}).get("laura_name")
+        if name:
+            return name
+
+        # ponytail: a LAURA (or Cheetah < 0.8.3) without that metadata; drop with that pin
+        def sanitized(n: str) -> str:
+            s = "".join(c if c.isalnum() or c == "_" else "_" for c in n)
+            return "_" + s if s[0].isdigit() else s
+
+        return {sanitized(n): n for n in self.elementObjects}.get(element.name, element.name)
+
     def postProcess(self) -> None:
         """Write the screen and end beams as openPMD, and the twiss HDF5 if ``save_twiss``."""
         from cheetah.accelerator import Screen
         from ...Modules.Beams.cheetah import clock_time
 
-        def sanitized(n: str) -> str:
-            s = "".join(c if c.isalnum() or c == "_" else "_" for c in n)
-            return "_" + s if s[0].isdigit() else s
-
-        original = {sanitized(n): n for n in self.elementObjects}
         screens = {}
         for element in self.segment.elements:
             if isinstance(element, Screen):
-                screens.update({original.get(element.name, element.name): element.get_read_beam()})
+                screens.update({self.laura_name(element): element.get_read_beam()})
         if not isinstance(self.segment.elements[-1], Screen):
             screens.update({self.end: self.pout})
         clock = self.reference_clock(self.segment, self.reference_start)  # as the gradients' (track_tangents)
@@ -393,9 +454,7 @@ class cheetahLattice(frameworkLattice):
             outname = f'{self.global_parameters["master_subdir"]}/{basename}.openpmd.hdf5'
             self.screen_threaded_function.scatter(scr, outname, name, float(clock_time(scr.s, clock)))
             if self.tangents is not None:
-                # track_tangents keys a screen by Cheetah's (sanitized) element name, the line end by its own
-                tangents = self.tangents["beams"]
-                beam_tangents[basename] = tangents[name] if name in tangents else tangents[sanitized(name)]
+                beam_tangents[basename] = self.tangents["beams"][name]
                 # for the line that reads this file next; see check_incoming_tangents
                 self.global_parameters.get("tangents", {})[os.path.abspath(outname)] = {
                     "parameters": self.tangents["parameters"],
