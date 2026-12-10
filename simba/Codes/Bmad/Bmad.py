@@ -18,6 +18,12 @@ from laura.models.simulation import TwissMatchSimulationElement
 from laura.translator.converters.converter import translate_elements
 from laura.translator.utils.functions import sanitize_string
 
+try:
+    from laura.translator.utils.bmad import preload_bmad_gsl
+except ImportError:  # LAURA <= 1.1.5 lacks it; drop once simba requires a newer release
+    def preload_bmad_gsl(libtao: str | None = None) -> None:
+        pass
+
 from ... import exceptions
 from ...Framework_objects import frameworkLattice
 from ...Modules import Beams as rbf
@@ -183,7 +189,8 @@ class bmadLattice(frameworkLattice):
         super().model_post_init(__context)
         self.particle_definition = self.input_particle_definition
         if self.libtao is None:
-            self.libtao = self.executables["tao"][0]
+            libtao = self.executables["tao"][0]
+            self.libtao = libtao if Path(libtao).is_file() else ""
 
     def preProcess(self) -> None:
         """Load the input beam and write it as a Bmad beam file."""
@@ -803,6 +810,7 @@ class bmadLattice(frameworkLattice):
             )
         from pytao import Tao
 
+        preload_bmad_gsl(self.libtao)
         with contextlib.chdir(Path(self.lattice_file).parent):
             self.tao = Tao(
                 init_file=Path(self.tao_init_file).name,
