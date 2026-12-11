@@ -120,6 +120,7 @@ class ocelotLattice(frameworkLattice):
     """The lattice object type."""
 
     supports_csr: ClassVar[bool] = True
+    supports_laser_modulation: ClassVar[bool] = True
     supports_lsc: ClassVar[bool] = True
 
     electrons_only: ClassVar[bool] = True
@@ -556,6 +557,8 @@ class ocelotLattice(frameworkLattice):
                     twiss_disp_correction=False,
                     print_progress=False,
                 )
+            if self.mbi_navi is not None:
+                self.mbi_navi = next(p for p in navi.process_table.proc_list if isinstance(p, type(self.mbi_navi)))
 
         self._periodic = None
         self.run_turns(track_pass, start_turn)
@@ -972,18 +975,18 @@ class ocelotLattice(frameworkLattice):
                 self.mbi_navi, self.lat_obj.sequence[0], self.lat_obj.sequence[-1]
             )
         for name, obj in self.elements.items():
-            fieldstr = None
-            if "cavity" in obj.hardware_type.lower():
-                fieldstr = "wakefield_definition"
-            elif "wake" in obj.hardware_type.lower():
-                fieldstr = "field_definition"
+            wake_definition = (
+                getattr(obj.simulation, "wakefield_definition", None)
+                if any(t in obj.hardware_type.lower() for t in ("cavity", "wake"))
+                else None
+            )
             if (
-                fieldstr is not None
-                and self.wakefield_enable
-                and getattr(obj.simulation, fieldstr) is not None
+                self.wakefield_enable
+                and getattr(obj.simulation, "wakefield_enable", True)
+                and wake_definition is not None
             ):
                 wake, w_ind = self.physproc_wake(
-                    name, getattr(obj.simulation, fieldstr), obj.cavity.n_cells
+                    name, wake_definition, obj.cavity.n_cells
                 )
                 navi_processes += [wake]
                 navi_locations_start += [self.lat_obj.sequence[w_ind]]
@@ -1002,6 +1005,17 @@ class ocelotLattice(frameworkLattice):
                 navi_processes += [self.physproc_beamtransform(tws=twsobj)]
                 navi_locations_start += [self.lat_obj.sequence[self.names.index(name)]]
                 navi_locations_end += [self.lat_obj.sequence[self.names.index(name)]]
+            if (
+                obj.hardware_type.lower() == "wiggler"
+                and getattr(obj, "laser", None) is not None
+                and obj.laser.peak_power
+            ):
+                from .laserheater import WigglerLaserModulator
+
+                i = self.names.index(name)
+                navi_processes += [WigglerLaserModulator(obj)]
+                navi_locations_start += [self.lat_obj.sequence[i]]
+                navi_locations_end += [self.lat_obj.sequence[i + 1]]
         sval_in = self.section_s_values(at_entrance=True)
         sval_out = self.section_s_values(at_entrance=False)
         for bend, loc, _ in self.physproc_radiation():
@@ -1162,14 +1176,14 @@ class ocelotLattice(frameworkLattice):
     def csr_regions(self) -> list:
         """
         ``(start, end)`` elements of each run of bends: from its first bend to the
-        element before the next cavity (or the end), so the CSR in the drifts after
-        a chicane is kept.
+        element before the next cavity or undulator (or the end), so the CSR in the
+        drifts after a chicane is kept.
         """
-        from ocelot.cpbd.elements import Bend, Cavity, RBend, SBend, TDCavity, TWCavity
+        from ocelot.cpbd.elements import Bend, Cavity, RBend, SBend, TDCavity, TWCavity, Undulator
         regions, start = [], None
         sequence = self.lat_obj.sequence
         for i, element in enumerate(sequence):
-            if isinstance(element, (Cavity, TWCavity, TDCavity)):
+            if isinstance(element, (Cavity, TWCavity, TDCavity, Undulator)):
                 if start is not None:
                     regions.append((sequence[start], sequence[i - 1]))
                 start = None
