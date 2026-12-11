@@ -11,7 +11,6 @@ from ...Modules.constants import speed_of_light
 from ...Modules.rf_focusing import tw1_focusing_matrix
 from .bendmaps import transport_bend_maps
 from .cavitymaps import stable_cavity_maps, track_turn_with_cavity_drifts
-from .laserheater import WigglerLaserModulator
 from .latticefile import fast_lattice_files
 from ..MADX.MADX import STEP_BACK_GAP
 from copy import deepcopy
@@ -1011,6 +1010,8 @@ class ocelotLattice(frameworkLattice):
                 and getattr(obj, "laser", None) is not None
                 and obj.laser.peak_power
             ):
+                from .laserheater import WigglerLaserModulator
+
                 i = self.names.index(name)
                 navi_processes += [WigglerLaserModulator(obj)]
                 navi_locations_start += [self.lat_obj.sequence[i]]
