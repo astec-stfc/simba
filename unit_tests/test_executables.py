@@ -234,6 +234,14 @@ def test_a_code_that_fails_says_so(tmp_path):
         Framework_objects.frameworkLattice.run_command(stub, ["elegant"], logfile)
 
 
+@pytest.mark.parametrize("location", ["/opt/bmad/lib/libtao.so", ["/opt/bmad/lib/libtao.so"]])
+def test_long_term_tracking_is_beside_a_given_libtao(tmp_path, location):
+    ex = Executables({"simcodes_location": str(tmp_path)})
+    ex.define_tao_command(location=location)
+    assert ex.tao == ["/opt/bmad/lib/libtao.so"]
+    assert ex.long_term_tracking == ["/opt/bmad/bin/long_term_tracking"]
+
+
 @pytest.mark.parametrize("preset", [None, "/my/defns.rpn"])
 def test_elegant_gets_rpn_definitions_unless_they_are_set(preset, tmp_path):
     """conda-forge's elegant sets no RPN_DEFNS, without which it stops on any deck that uses RPN."""
