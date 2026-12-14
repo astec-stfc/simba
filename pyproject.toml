@@ -39,7 +39,7 @@ dependencies = [
     "numexpr",
     "openpmd-beamphysics>=0.17",
     "xopt",
-    "laura-accelerator>=1.2.0",
+    "laura-accelerator>=1.2.1",
     "pytao>=1.0.0",
     "nafflib",
 ]
