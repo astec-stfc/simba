@@ -336,7 +336,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/5a/cb/55c50713af3697d7dc88b99763826e77ac1e5cec515670c9400a6dee980e/wcwidth-0.9.5-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/5a/de/bbc12563bbf979618d17625a4e753ff7a078523e28d870d3626daa97261a/invoke-3.0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5b/be/373cc7341f53bfd3acba3e5db62433fd960a45fcf73ad64a5f4d27e74910/platformdirs-4.14.8-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/5f/73/8c9a1f4b1b50c6ed67721e18b207c93131360e35c9657867320d46bbfaa7/laura_accelerator-1.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/60/97/891a0971e1e4a8c5d2b20bbe0e524dc04548d2307fee33cdeba148fd4fc7/comm-0.2.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/60/f9/0eae75cdaefef55a33426307539d60355ae1bb9b92e960628cd48b094f7a/madng_tpsa-0.3.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/62/0a/8a79cffc744a084d596e48419888b308936e3679474bb89a67ba7f9b3dc3/fastkde-2.1.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
@@ -386,6 +385,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/e4/31/1b3c7110fc6b4fc0714cf73b5bb4fd85dfbbb940abaccc39c1f55779d39f/xfields-0.28.2.tar.gz
       - pypi: https://files.pythonhosted.org/packages/ea/11/e8953226d658ae67e3e002abaa60a101c693f9c57d74974001729afab5ef/numexpr-2.14.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/ea/89/bac9d1021bb50a0d2260a02e8e56fbf826599f83c60ba2c2826fcf8ba28f/botorch-0.9.5-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/ee/e2/0ed349d76aea5309a6fda8021775c7bb2be8f6a16a70caf933c36f7c6a4b/laura_accelerator-1.2.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f1/7b/ce1eafaf1a76852e2ec9b22edecf1daa58175c090266e9f6c64afcd81d91/stack_data-0.6.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f5/ad/e4240506b9863e6d5c168a851f56f30c2da2a639bd65e0e2e0812a5e4457/rf_track-2.7.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/fb/43/43fbc63ec6790ce6346e6441e82b54356334641d9d6f099f1ed75d302f2a/pyfftw-0.15.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
@@ -655,7 +655,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/5a/de/bbc12563bbf979618d17625a4e753ff7a078523e28d870d3626daa97261a/invoke-3.0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5b/be/373cc7341f53bfd3acba3e5db62433fd960a45fcf73ad64a5f4d27e74910/platformdirs-4.14.8-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5d/ba/2af136406e1c3839aea9ecadc2f6be2bcd1eff255bd451dd39bcf302c47a/bcrypt-5.0.0-cp39-abi3-macosx_10_12_universal2.whl
-      - pypi: https://files.pythonhosted.org/packages/5f/73/8c9a1f4b1b50c6ed67721e18b207c93131360e35c9657867320d46bbfaa7/laura_accelerator-1.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/60/97/891a0971e1e4a8c5d2b20bbe0e524dc04548d2307fee33cdeba148fd4fc7/comm-0.2.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/60/ea/57e57539ce175d774fc291ed091b0a6d756854b92cd92554c6bb4d0ae498/scikit_learn-1.9.1-cp312-cp312-macosx_12_0_arm64.whl
       - pypi: https://files.pythonhosted.org/packages/6d/18/83376915176eb058cb86470eb7396388a13350b09a8f233a79303bbcbc5b/pure_eval-0.2.4-py3-none-any.whl
@@ -709,6 +708,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/e8/a6/cf98dc0d2766984bb53851167fcba15f0a308d8508976119150ae7c0a5bf/xsuite-0.69.3-cp312-cp312-macosx_11_0_arm64.whl
       - pypi: https://files.pythonhosted.org/packages/ea/89/bac9d1021bb50a0d2260a02e8e56fbf826599f83c60ba2c2826fcf8ba28f/botorch-0.9.5-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/ed/5c/9780d48c4d5effcf55fc7ab7c5651ed82b43250ac8410cce4ef1e97583ed/numexpr-2.14.2-cp312-cp312-macosx_11_0_arm64.whl
+      - pypi: https://files.pythonhosted.org/packages/ee/e2/0ed349d76aea5309a6fda8021775c7bb2be8f6a16a70caf933c36f7c6a4b/laura_accelerator-1.2.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f1/7b/ce1eafaf1a76852e2ec9b22edecf1daa58175c090266e9f6c64afcd81d91/stack_data-0.6.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f2/2d/e38439b7f937e8bf91a9ff2b8d9713d0d8e64e980fc00e8d1945b8a5b74b/pyfftw-0.15.1.tar.gz
       - pypi: https://files.pythonhosted.org/packages/fc/81/957ae78e6398460a7230b0eb9b8f1cb954c5e913e868e48d89324c68cec7/pyro_api-0.1.2-py3-none-any.whl
@@ -7851,7 +7851,7 @@ packages:
   - numexpr
   - openpmd-beamphysics>=0.17
   - xopt
-  - laura-accelerator>=1.2.0
+  - laura-accelerator>=1.2.1
   - pytao>=1.0.0
   - nafflib
   - ocelot-collab>=26.6.1 ; extra == 'simcodes'
@@ -8456,53 +8456,6 @@ packages:
   - pytest>=3.2.1,!=3.3.0 ; extra == 'tests'
   - mypy ; extra == 'typecheck'
   requires_python: '>=3.8'
-- pypi: https://files.pythonhosted.org/packages/5f/73/8c9a1f4b1b50c6ed67721e18b207c93131360e35c9657867320d46bbfaa7/laura_accelerator-1.2.0-py3-none-any.whl
-  name: laura-accelerator
-  version: 1.2.0
-  sha256: 56612cb3f34529a968cb194ae4f070d605412bf6939b6e2bae1590264445849a
-  requires_dist:
-  - pydantic>=2
-  - pyyaml>=6
-  - numpy>=1.26
-  - scipy>=1.15
-  - munch>=4
-  - pydantic-core>=2.41.5
-  - easygdf
-  - h5py
-  - openpmd-beamphysics>=0.14.1
-  - soliday-sdds
-  - xsuite>=0.59.3 ; sys_platform != 'win32' and extra == 'xsuite'
-  - ocelot-collab>=26.6.1 ; extra == 'ocelot'
-  - cheetah-accelerator>=0.8.0 ; extra == 'cheetah'
-  - wake-t>=0.9 ; extra == 'wake-t'
-  - pytao>=0.5.5 ; extra == 'bmad'
-  - pybdsim>=3.9 ; extra == 'bdsim'
-  - cpymad>=1.16.0 ; extra == 'madx'
-  - easygdf ; extra == 'gpt'
-  - laura-accelerator[bdsim,bmad,cheetah,gpt,madx,ocelot,wake-t,xsuite] ; extra == 'conversion'
-  - ruff>=0.6 ; extra == 'lint'
-  - libcst>=1.4 ; extra == 'lint'
-  - pytest ; extra == 'test'
-  - pytest-cov ; extra == 'test'
-  - rdflib>=7.0 ; extra == 'test'
-  - sqlalchemy>=2.0 ; extra == 'test'
-  - jsonschema>=4.0 ; extra == 'test'
-  - openpyxl ; extra == 'test'
-  - sphinx>=8 ; extra == 'docs'
-  - sphinx-rtd-theme ; extra == 'docs'
-  - myst-nb ; extra == 'docs'
-  - sphinx-autodoc-typehints>=3 ; extra == 'docs'
-  - sphinxcontrib-bibtex ; extra == 'docs'
-  - myst-parser ; extra == 'docs'
-  - sphinxcontrib-mermaid ; extra == 'docs'
-  - linkml>=1.8 ; extra == 'docs'
-  - linkml>=1.8 ; extra == 'schema'
-  - linkml-runtime>=1.8 ; extra == 'schema'
-  - jsonschema>=4.0 ; extra == 'schema'
-  - rdflib>=7.0 ; extra == 'rdf'
-  - sqlalchemy>=2.0 ; extra == 'sql'
-  - laura-accelerator[conversion,docs,rdf,schema,sql] ; extra == 'full'
-  requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/60/97/891a0971e1e4a8c5d2b20bbe0e524dc04548d2307fee33cdeba148fd4fc7/comm-0.2.3-py3-none-any.whl
   name: comm
   version: 0.2.3
@@ -9385,6 +9338,54 @@ packages:
   sha256: 790da022539fe7c37dc893acf530a91c2ca6964d7ba11f464131383729d058f3
   requires_dist:
   - numpy>=1.26.0
+  requires_python: '>=3.11'
+- pypi: https://files.pythonhosted.org/packages/ee/e2/0ed349d76aea5309a6fda8021775c7bb2be8f6a16a70caf933c36f7c6a4b/laura_accelerator-1.2.1-py3-none-any.whl
+  name: laura-accelerator
+  version: 1.2.1
+  sha256: 8e3a12e59ed5434a31e13dc63f1a487ee1c70f42d57b310c8e1e4627bb776259
+  requires_dist:
+  - pydantic>=2
+  - pyyaml>=6
+  - numpy>=1.26
+  - scipy>=1.15
+  - munch>=4
+  - pydantic-core>=2.41.5
+  - easygdf
+  - h5py
+  - openpmd-beamphysics>=0.14.1
+  - soliday-sdds
+  - xsuite>=0.59.3 ; sys_platform != 'win32' and extra == 'xsuite'
+  - ocelot-collab>=26.6.1 ; extra == 'ocelot'
+  - cheetah-accelerator>=0.8.0 ; extra == 'cheetah'
+  - wake-t>=0.9 ; extra == 'wake-t'
+  - pytao>=0.5.5 ; extra == 'bmad'
+  - pybdsim>=3.9 ; extra == 'bdsim'
+  - cpymad>=1.16.0 ; extra == 'madx'
+  - easygdf ; extra == 'gpt'
+  - rf-track>=2.7.4 ; extra == 'rftrack'
+  - laura-accelerator[bdsim,bmad,cheetah,gpt,madx,ocelot,rftrack,wake-t,xsuite] ; extra == 'conversion'
+  - ruff>=0.6 ; extra == 'lint'
+  - libcst>=1.4 ; extra == 'lint'
+  - pytest ; extra == 'test'
+  - pytest-cov ; extra == 'test'
+  - rdflib>=7.0 ; extra == 'test'
+  - sqlalchemy>=2.0 ; extra == 'test'
+  - jsonschema>=4.0 ; extra == 'test'
+  - openpyxl ; extra == 'test'
+  - sphinx>=8 ; extra == 'docs'
+  - sphinx-rtd-theme ; extra == 'docs'
+  - myst-nb ; extra == 'docs'
+  - sphinx-autodoc-typehints>=3 ; extra == 'docs'
+  - sphinxcontrib-bibtex ; extra == 'docs'
+  - myst-parser ; extra == 'docs'
+  - sphinxcontrib-mermaid ; extra == 'docs'
+  - linkml>=1.8 ; extra == 'docs'
+  - linkml>=1.8 ; extra == 'schema'
+  - linkml-runtime>=1.8 ; extra == 'schema'
+  - jsonschema>=4.0 ; extra == 'schema'
+  - rdflib>=7.0 ; extra == 'rdf'
+  - sqlalchemy>=2.0 ; extra == 'sql'
+  - laura-accelerator[conversion,docs,rdf,schema,sql] ; extra == 'full'
   requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/f1/7b/ce1eafaf1a76852e2ec9b22edecf1daa58175c090266e9f6c64afcd81d91/stack_data-0.6.3-py3-none-any.whl
   name: stack-data
