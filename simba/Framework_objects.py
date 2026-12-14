@@ -350,9 +350,11 @@ def wake_weight(element, field) -> float:
     How many wake tables an element adds up to:
     ``length / reference_length`` for a table over that length of structure
     (a fraction for a per-module table on each of its cavities), else once per cell.
+    A zero-length element has nothing to scale by, so it takes the per-cell rule, as
+    in LAURA's ``wake_weight``.
     """
     reference_length = getattr(field, "reference_length", None)
-    if reference_length:
+    if reference_length and element.physical.length:
         return element.physical.length / reference_length
     return getattr(getattr(element, "cavity", None), "n_cells", None) or 1
 

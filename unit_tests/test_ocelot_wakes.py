@@ -75,6 +75,20 @@ def test_every_wake_adds_up_to_length_over_reference_length_tables(tmp_path, mon
     assert _wake_factors(tmp_path, monkeypatch, reference_length) == pytest.approx([weight, weight])
 
 
+def test_a_zero_length_element_applies_its_wake_per_cell():
+    """With a reference_length, a zero-length element got weight 0, so its wake was off;
+    LAURA's wake_weight takes the per-cell rule there too."""
+    from types import SimpleNamespace
+
+    from simba.Framework_objects import wake_weight
+
+    field = SimpleNamespace(reference_length=1.2)
+    element = SimpleNamespace(physical=SimpleNamespace(length=0.0), cavity=SimpleNamespace(n_cells=3))
+    assert wake_weight(element, field) == 3
+    element.physical.length = 0.3
+    assert wake_weight(element, field) == pytest.approx(0.25)
+
+
 def test_a_wake_switched_off_on_its_element_is_not_applied(tmp_path, monkeypatch):
     assert _wake_factors(tmp_path, monkeypatch, 1.2, wake_enable=False) == pytest.approx([0.25])
 
