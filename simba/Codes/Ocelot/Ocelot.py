@@ -120,6 +120,7 @@ class ocelotLattice(frameworkLattice):
     """The lattice object type."""
 
     supports_csr: ClassVar[bool] = True
+    supports_laser_modulation: ClassVar[bool] = True
     supports_lsc: ClassVar[bool] = True
 
     electrons_only: ClassVar[bool] = True
@@ -145,8 +146,8 @@ class ocelotLattice(frameworkLattice):
     in :meth:`run` repeats the sector itself."""
 
     supports_radiation: ClassVar[bool] = True
-    """``cpbd.physics_proc.SpontanRadEffects`` with ``type="dipole"``, one per
-    bend; see :meth:`physproc_radiation`."""
+    """SIMBA's own ``DipoleRadiation`` process, one per bend; see
+    :meth:`physproc_radiation`."""
 
     supports_periodic: ClassVar[bool] = True
     """``cpbd.optics.twiss`` with ``tws0=None``, which defers to
@@ -556,6 +557,8 @@ class ocelotLattice(frameworkLattice):
                     twiss_disp_correction=False,
                     print_progress=False,
                 )
+            if self.mbi_navi is not None:
+                self.mbi_navi = next(p for p in navi.process_table.proc_list if isinstance(p, type(self.mbi_navi)))
 
         self._periodic = None
         self.run_turns(track_pass, start_turn)
@@ -843,7 +846,8 @@ class ocelotLattice(frameworkLattice):
 
     def physproc_radiation(self) -> list:
         """
-        One ``SpontanRadEffects`` per dipole, for :meth:`navi_setup`.
+        One :class:`~simba.Codes.Ocelot.radiation.DipoleRadiation` per dipole, for
+        :meth:`navi_setup`.
 
         ``mean`` gives only energy loss (damping); ``quantum`` adds the excitation an
         equilibrium emittance needs.
@@ -851,13 +855,13 @@ class ocelotLattice(frameworkLattice):
         Returns
         -------
         list
-            ``(process, element, radius)`` triples, empty when
-            :attr:`radiation` is off.
+            ``(process, start, end, radius)``: each process runs from its dipole's
+            entrance to the next element's. Empty when :attr:`radiation` is off.
         """
         model = self.radiation
         if model in (None, "off"):
             return []
-        from ocelot.cpbd.physics_proc import SpontanRadEffects
+        from .radiation import DipoleRadiation
 
         out = []
         for name in self.names:
@@ -872,13 +876,14 @@ class ocelotLattice(frameworkLattice):
                 continue
             if not angle or not length:
                 continue
-            proc = SpontanRadEffects(type="dipole")
-            proc.radius = abs(length / angle)
-            proc.energy_loss = True
-            proc.quant_diff = model == "quantum"
-            out.append(
-                (proc, self.lat_obj.sequence[self.names.index(name)], abs(length / angle))
-            )
+            sequence = self.lat_obj.sequence
+            index = self.names.index(name)
+            if index + 1 == len(sequence):
+                warn(f"Ocelot cannot radiate in {name}: nothing follows it to end the process at")
+                continue
+            bend = sequence[index]  # its own angle, so (1 + h x) is in Ocelot's frame
+            proc = DipoleRadiation(bend.angle / bend.l, quantum=model == "quantum")
+            out.append((proc, bend, sequence[index + 1], abs(length / angle)))
         return out
 
     def navi_setup(
@@ -997,12 +1002,23 @@ class ocelotLattice(frameworkLattice):
                 navi_processes += [self.physproc_beamtransform(tws=twsobj)]
                 navi_locations_start += [self.lat_obj.sequence[self.names.index(name)]]
                 navi_locations_end += [self.lat_obj.sequence[self.names.index(name)]]
+            if (
+                obj.hardware_type.lower() == "wiggler"
+                and getattr(obj, "laser", None) is not None
+                and obj.laser.peak_power
+            ):
+                from .laserheater import WigglerLaserModulator
+
+                i = self.names.index(name)
+                navi_processes += [WigglerLaserModulator(obj)]
+                navi_locations_start += [self.lat_obj.sequence[i]]
+                navi_locations_end += [self.lat_obj.sequence[i + 1]]
         sval_in = self.section_s_values(at_entrance=True)
         sval_out = self.section_s_values(at_entrance=False)
-        for bend, loc, _ in self.physproc_radiation():
+        for bend, start, end, _ in self.physproc_radiation():
             navi_processes += [bend]
-            navi_locations_start += [loc]
-            navi_locations_end += [loc]
+            navi_locations_start += [start]
+            navi_locations_end += [end]
         recorded = self.screens_and_markers_and_bpms + self.apertures
 
         def t_reference(s):
@@ -1157,14 +1173,14 @@ class ocelotLattice(frameworkLattice):
     def csr_regions(self) -> list:
         """
         ``(start, end)`` elements of each run of bends: from its first bend to the
-        element before the next cavity (or the end), so the CSR in the drifts after
-        a chicane is kept.
+        element before the next cavity or undulator (or the end), so the CSR in the
+        drifts after a chicane is kept.
         """
-        from ocelot.cpbd.elements import Bend, Cavity, RBend, SBend, TDCavity, TWCavity
+        from ocelot.cpbd.elements import Bend, Cavity, RBend, SBend, TDCavity, TWCavity, Undulator
         regions, start = [], None
         sequence = self.lat_obj.sequence
         for i, element in enumerate(sequence):
-            if isinstance(element, (Cavity, TWCavity, TDCavity)):
+            if isinstance(element, (Cavity, TWCavity, TDCavity, Undulator)):
                 if start is not None:
                     regions.append((sequence[start], sequence[i - 1]))
                 start = None
