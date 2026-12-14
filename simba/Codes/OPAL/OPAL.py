@@ -213,7 +213,7 @@ class opalLattice(frameworkLattice):
         section.opal_headers = self.headers
         section.opal_version = self.version
         output = section.to_opal(
-            energy=self.global_parameters["beam"].centroids.mean_cpz.val / 1e6,
+            momentum=self.global_parameters["beam"].centroids.mean_cpz.val,
             breakstr=self.breakstr,
         )
         command_file = (
