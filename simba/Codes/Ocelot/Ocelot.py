@@ -1199,9 +1199,14 @@ class ocelotLattice(frameworkLattice):
             return field
         from laura.translator.utils.functions import expand_substitution
 
+        filename = expand_substitution(element, field, self.global_parameters["master_lattice"])
         try:
-            return FieldMap(filename=expand_substitution(element, field, self.global_parameters["master_lattice"]))
-        except Exception:
+            return FieldMap(filename=filename)
+        except Exception as exc:
+            warn(exceptions.UnreadableWakeWarning(
+                self.objectname, element.name, filename, exc, "Ocelot",
+                outcome="reads it itself, once per cell whatever its reference_length",
+            ))
             return field
 
     def physproc_wake(

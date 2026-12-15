@@ -89,6 +89,34 @@ def test_a_zero_length_element_applies_its_wake_per_cell():
     assert wake_weight(element, field) == pytest.approx(0.25)
 
 
+def test_an_unreadable_wake_file_is_warned_of(tmp_path, monkeypatch):
+    """Its weight fell back to once per cell without a word, where Xsuite and ImpactX warn."""
+    from simba.exceptions import UnreadableWakeWarning
+
+    lattice = _lattice(tmp_path, monkeypatch, 1.2)
+    garbage = tmp_path / "garbage.hdf5"
+    garbage.write_text("not a wake")
+    with pytest.warns(UnreadableWakeWarning, match="Ocelot reads it itself, once per cell"):
+        assert lattice._wake_map(lattice.elements["C"], str(garbage)) == str(garbage)
+
+
+def test_xsuite_and_impactx_warn_of_the_taylor_wake_parts_they_drop(tmp_path, monkeypatch):
+    """They take a TaylorWake's longitudinal and dipole wakes alone, and dropped the rest silently."""
+    from laura.translator.utils.fields import WakeComponent, taylor
+
+    s = np.linspace(0, 1e-3, 11)
+    path = tmp_path / "taylor.dat"
+    np.savetxt(path, taylor.to_table([
+        WakeComponent(nm=0, W0=np.column_stack([s, 1e12 * np.exp(-s / 1e-4)])),
+        WakeComponent(nm=11, W0=np.column_stack([s, 1e11 * np.exp(-s / 1e-4)])),
+    ]))
+    lattice = _lattice(tmp_path, monkeypatch, None)
+    lattice.elements["C"].simulation.wakefield_definition = FieldMap(str(path), field_type="TaylorWake")
+    for code in ("Xsuite", "ImpactX"):
+        with pytest.warns(UserWarning, match=f"{code} takes only .* component 11"):
+            assert "C" in lattice.wake_tables(code)
+
+
 def test_a_wake_switched_off_on_its_element_is_not_applied(tmp_path, monkeypatch):
     assert _wake_factors(tmp_path, monkeypatch, 1.2, wake_enable=False) == pytest.approx([0.25])
 

@@ -394,7 +394,7 @@ class xsuiteLattice(frameworkLattice):
     def install_wakes(self) -> None:
         """
         Put an xwakes wake at the exit of each element with an active wake,
-        scaled by :func:`~simba.Framework_objects.wake_weight`.
+        scaled by :func:`~laura.translator.converters.base.wake_weight`.
         """
         import xtrack as xt
 
