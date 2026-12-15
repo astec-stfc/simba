@@ -27,16 +27,21 @@ def write_csv_file(self, filename, data):
         [writer.writerow(line) for line in data]
 
 
-def read_astra_beam_file(self, filename, normaliseZ=False, keepLost=False, reference_index=0):
+def read_astra_beam_file(self, filename, normaliseZ=False, keepLost=False, reference_index=0, zplane=None):
     """Read an ASTRA beam file. ``reference_index``: what :func:`write_astra_beam_file` returned
     for the input of the run that wrote the file; the particles are put back in the input's order."""
     self.reset_dicts()
     data = read_csv_file(self, filename)
     self.filename = filename
-    interpret_astra_data(self, data, normaliseZ=normaliseZ, keepLost=keepLost, reference_index=reference_index)
+    interpret_astra_data(
+        self, data, normaliseZ=normaliseZ, keepLost=keepLost, reference_index=reference_index, zplane=zplane
+    )
 
 
-def interpret_astra_data(self, data, normaliseZ=False, keepLost=False, reference_index=0):
+def interpret_astra_data(self, data, normaliseZ=False, keepLost=False, reference_index=0, zplane=None):
+    """``zplane``: the screen the file is from, in ASTRA's z. ASTRA writes it when the bunch's mean z
+    is on it (or at the time step after, inside a field), not its reference particle: the snapshot is
+    drifted on to when the reference is on it, so that each t is when that particle crosses it."""
     data = np.array(data, dtype=float)
     ref = data[0].copy()
     """z and pz are relative to the reference (ASTRA's first row); its clock is the time offset."""
@@ -68,6 +73,16 @@ def interpret_astra_data(self, data, normaliseZ=False, keepLost=False, reference
         len(index),
     )
 
+    if zplane is not None:
+        shift, bz = zplane - zref, np.asarray(self.Bz)
+        bz_ref = bz[reference_index]
+        z = np.where(status == -1, z, z + shift * bz / bz_ref)  # one on the cathode has not left it
+        self._beam.z = UnitValue(z, units="m")
+        self._beam.toffset = UnitValue(float(self._beam.toffset) + shift / (bz_ref * constants.speed_of_light), units="s")
+        zref = zplane
+        self._beam.s = UnitValue(zref, units="m")
+        self.reference_particle = ref.copy()
+        self.reference_particle[[2, 6]] = zref, 1e9 * float(self._beam.toffset)
     beam_clock = np.asarray(self._beam.clock)
     with np.errstate(divide="ignore", invalid="ignore"):
         from_z = (np.asarray(z) - zref) / (-1 * np.asarray(self.Bz) * constants.speed_of_light)
@@ -118,8 +133,12 @@ def write_astra_beam_file(
     index: int = None,
     status: int = 5,
     normaliseZ: bool = False,
-    zoffset: float = 0.0
+    zoffset: float = 0.0,
+    zplane: float = None,
 ):
+    """``zplane``: where the beam's t are when each particle crosses, as ASTRA's z, for a beam with no reference
+    particle (one that has one is on it). ASTRA starts every particle where its z puts it at the reference's
+    clock, so that is when the reference is at its z, not when it crosses."""
     if filename is None:
         fn = os.path.splitext(self.filename)
         filename = fn[0].removesuffix(".ocelot").removesuffix(".openpmd") + ".astra"
@@ -166,6 +185,7 @@ def write_astra_beam_file(
             statusvector,
         ]
     ).transpose()
+    clock_shift = 0.0
     if self.reference_particle is not None:
         nearest_idx = self.reference_particle_index or 0
     else:
@@ -185,6 +205,9 @@ def write_astra_beam_file(
             nearest_idx = int(primary[find_nearest_vector(self, norm_array[primary], mean_vector)])
         self.reference_particle = array[nearest_idx].copy()
         self.reference_particle_index = nearest_idx
+        gap = 0.0 if zplane is None else zplane + zoffset - array[nearest_idx, 2]
+        if gap:  # not 0/0 for a reference on a cathode
+            clock_shift = 1e9 * gap / (np.asarray(self.Bz)[nearest_idx] * constants.speed_of_light)
     """ASTRA takes its first row as the reference: roll it there (read_astra_beam_file undoes it)."""
     array = np.roll(array, -1 * nearest_idx, axis=0)
     ref_particle = array[0].copy()
@@ -196,6 +219,9 @@ def write_astra_beam_file(
     if isinstance(normaliseZ, (int, float)):
         array[0, 2] += normaliseZ
     array[1:, 5] = array[1:, 5] - ref_particle[5]
+    # every clock above already has toffset (a beam read from ASTRA keeps t relative to its reference, the
+    # reference's clock in toffset); the reference's stays absolute, moved on to zplane if it had to be
     array[1:, 6] = array[1:, 6] - ref_particle[6]
+    array[0, 6] -= clock_shift
     np.savetxt(filename, array, fmt=("%.12e",) * 8 + ("%d", "%d"))
     return nearest_idx

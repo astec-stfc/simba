@@ -315,9 +315,16 @@ class impactxLattice(frameworkLattice):
             attribute = self.program_attribute(program, matches[0]["type"] if matches else None)
             if attribute is None:
                 continue
-            for d in matches:
-                lattice = self.__dict__.setdefault("_simba_lattice", {}).setdefault((id(d), attribute), d[attribute])
-                d[attribute] = float(program.value_at(turn, lattice))
+            store = self.__dict__.setdefault("_simba_lattice", {})
+            lattice = [store.setdefault((id(d), attribute), d[attribute]) for d in matches]
+            if len(matches) > 1 and (matches[0]["type"], attribute) == ("ShortRF", "V"):
+                total = sum(lattice)
+                value = float(program.value_at(turn, total))
+                values = [value * (v / total if total else 1.0 / len(matches)) for v in lattice]
+            else:
+                values = [float(program.value_at(turn, v)) for v in lattice]
+            for d, value in zip(matches, values):
+                d[attribute] = value
 
     def apply_ramp(self, turn: int) -> None:
         """
@@ -361,7 +368,7 @@ class impactxLattice(frameworkLattice):
             d["name"]: d["ds"] for d in self.dicts if d["type"] in ("RFCavity", "Drift", "ChrDrift", "ExactDrift")
         }
         wakes = {}
-        for name, (field, cells) in self.wake_tables("ImpactX").items():
+        for name, (field, weight) in self.wake_tables("ImpactX").items():
             carrier = next((n for n in (name, f"{name}_out") if lengths.get(n)), None)
             longitudinal = getattr(field.Wz, "value", None)
             if carrier is None or longitudinal is None:
@@ -375,7 +382,7 @@ class impactxLattice(frameworkLattice):
             order = np.argsort(s)
             z = np.linspace(0.0, s[order][-1], len(s))
             wz = np.interp(z, s[order], np.asarray(longitudinal.val, dtype=float)[order])
-            wakes[carrier] = {"z_data": z.tolist(), "wake_z_data": (cells * wz / lengths[carrier]).tolist()}
+            wakes[carrier] = {"z_data": z.tolist(), "wake_z_data": (weight * wz / lengths[carrier]).tolist()}
         return wakes
 
     @staticmethod

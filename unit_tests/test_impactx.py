@@ -229,6 +229,25 @@ def test_a_corrector_program_kicks_as_xsuites(tmp_path, seed_beam):
     np.testing.assert_allclose(means["impactx"], means["xsuite"], rtol=0, atol=1e-8)
 
 
+def test_a_voltage_program_sets_a_sliced_cavity_whole():
+    """LAURA slices a cavity into ShortRFs of its name, each a share of ``V``: a program put its whole V on each.
+    Its phase is every slice's."""
+    from types import SimpleNamespace
+    from simba.Codes.ImpactX.ImpactX import impactxLattice
+    from simba.Modules.DeviceProgram import DeviceProgram
+
+    dicts = [{"type": "ShortRF", "name": "CAV", "V": v, "phase": 0.0} for v in (1.0, 2.0, 1.0)]
+    dicts.append({"type": "Drift", "name": "CAV_out", "ds": 0.1})
+    lattice = SimpleNamespace(dicts=dicts, program_attribute=lambda program, kind: program.parameter, programs=[
+        DeviceProgram(element="CAV", turns=[2, 3], values=[8.0, 12.0], parameter="V"),
+        DeviceProgram(element="CAV", turns=[2], values=[30.0], parameter="phase"),
+    ])
+    for turn, expected in ((1, [1.0, 2.0, 1.0]), (2, [2.0, 4.0, 2.0]), (3, [3.0, 6.0, 3.0])):
+        impactxLattice.apply_programs(lattice, turn)
+        assert [d["V"] for d in dicts[:3]] == pytest.approx(expected)
+    assert [d["phase"] for d in dicts[:3]] == [30.0] * 3
+
+
 def test_a_solenoid_follows_a_ramp_as_xsuites_does(tmp_path, seed_beam):
     """ImpactX's exact solenoid is a ``ChrAcc``, whose ``bz`` is a field, not a strength.
     Left unscaled, it lands 2e-5 m from Xsuite."""

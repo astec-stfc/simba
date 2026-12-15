@@ -4,7 +4,8 @@
 """
 
 from ... import exceptions
-from ...Framework_objects import frameworkLattice, getGrids
+from ...Framework_objects import frameworkLattice, getGrids, wake_weight
+from ...FrameworkHelperFunctions import reference_clock
 from laura.translator.utils.fields import FieldMap
 from ...Modules.Twiss.ocelot import save_ocelot_twiss_hdf
 from ...Modules.constants import speed_of_light
@@ -555,7 +556,10 @@ class ocelotLattice(frameworkLattice):
                     twiss_disp_correction=False,
                     print_progress=False,
                 )
-            if pending:
+            for process in list(navi.process_table.kick_proc_list):
+                process.z0 = navi.z0
+                process.apply(self.pout, 0)
+            if pending:  # after the end-of-line writes above, which queue here too
                 beam = self.global_parameters["beam"]
                 self.convert_outputs(lambda item: item[0].write(item[1], deepcopy(beam)), pending)
                 pending.clear()
@@ -983,19 +987,14 @@ class ocelotLattice(frameworkLattice):
                 self.mbi_navi, self.lat_obj.sequence[0], self.lat_obj.sequence[-1]
             )
         for name, obj in self.elements.items():
-            wake_definition = (
-                getattr(obj.simulation, "wakefield_definition", None)
-                if any(t in obj.hardware_type.lower() for t in ("cavity", "wake"))
-                else None
-            )
+            field = getattr(getattr(obj, "simulation", None), "wakefield_definition", None)
             if (
-                self.wakefield_enable
+                any(kind in obj.hardware_type.lower() for kind in ("cavity", "wake"))
+                and self.wakefield_enable
                 and getattr(obj.simulation, "wakefield_enable", True)
-                and wake_definition is not None
+                and field is not None
             ):
-                wake, w_ind = self.physproc_wake(
-                    name, wake_definition, obj.cavity.n_cells
-                )
+                wake, w_ind = self.physproc_wake(name, field, wake_weight(obj, self._wake_map(obj, field)))
                 navi_processes += [wake]
                 navi_locations_start += [self.lat_obj.sequence[w_ind]]
                 navi_locations_end += [self.lat_obj.sequence[w_ind + 1]]
@@ -1030,10 +1029,16 @@ class ocelotLattice(frameworkLattice):
             navi_processes += [bend]
             navi_locations_start += [start]
             navi_locations_end += [end]
+        if pass_index is None and write_beams:  # a linac: the reference's time of flight, element by element, as Ocelot gains energy
+            sequence = self.lat_obj.sequence
+            clock = reference_clock(
+                [e.l for e in sequence], [1e9 * e.element.create_delta_e(e.l) for e in sequence],
+                self.rest_energy, self.reference_start,
+            )
 
         def t_reference(s):
             if pass_index is None:
-                return None
+                return float(np.interp(self.entrance_s + s, *clock))
             return self.reference_time(s, pass_index)
 
         file_turn = turn if self.bundles_turns else None
@@ -1051,7 +1056,6 @@ class ocelotLattice(frameworkLattice):
                     beam_turn=beam_turn,
                     t_reference=t_reference(sval_in[w.name]),
                     file_turn=file_turn,
-                    start=self.reference_start,
                     pending=pending,
                 )
             ]
@@ -1069,7 +1073,6 @@ class ocelotLattice(frameworkLattice):
                     beam_turn=beam_turn,
                     t_reference=t_reference(sval_out[self.end_name]),
                     file_turn=file_turn,
-                    start=self.reference_start,
                 )
             ]
             navi_locations_start += [loc]
@@ -1201,11 +1204,30 @@ class ocelotLattice(frameworkLattice):
             regions.append((sequence[start], sequence[-1]))
         return regions
 
+    def _wake_map(self, element, field: FieldMap | str) -> FieldMap | str:
+        """
+        The wake as a FieldMap, read from its file if need be, for its
+        ``reference_length``; a file that can't be read has none, so it stays a path.
+        """
+        if not isinstance(field, str):
+            return field
+        from laura.translator.utils.functions import expand_substitution
+
+        filename = expand_substitution(element, field, self.global_parameters["master_lattice"])
+        try:
+            return FieldMap(filename=filename)
+        except Exception as exc:
+            warn(exceptions.UnreadableWakeWarning(
+                self.objectname, element.name, filename, exc, "Ocelot",
+                outcome="reads it itself, once per cell whatever its reference_length",
+            ))
+            return field
+
     def physproc_wake(
             self,
             name: str,
             loc: FieldMap | str,
-            ncell: int,
+            weight: float,
     ) -> tuple:
         """
         An Ocelot ``Wake`` physics process for an element's wakefield.
@@ -1216,8 +1238,9 @@ class ocelotLattice(frameworkLattice):
             Name of the element with the wake
         loc: :class:`~laura.translator.utils.fields.FieldMap` or str
             The wake, or its file; a FieldMap is written as an Ocelot wake table first
-        ncell: int
-            Number of cells; multiplies the wake
+        weight: float
+            Number of wake tables the element adds up to (see
+            :func:`~simba.Framework_objects.wake_weight`); multiplies the wake
 
         Returns
         -------
@@ -1229,11 +1252,11 @@ class ocelotLattice(frameworkLattice):
             loc = loc.write_field_file(code="ocelot")
         fname = ocelot_wake_file(self.global_parameters["master_subdir"], loc)
         wake = Wake(
-            step=100,
+            step=1,
             w_sampling=self.wake_sampling,
             filter_order=self.wake_filter,
         )
-        wake.factor = ncell * self.wake_factor
+        wake.factor = weight * self.wake_factor
         wake.wake_table = WakeTable(fname)
         w_ind = self.names.index(name)
         return wake, w_ind

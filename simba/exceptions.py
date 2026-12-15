@@ -193,10 +193,10 @@ class UnreadableSettingWarning(SettingWarning):
 
 
 class UnreadableWakeWarning(SettingWarning):
-    """A wake file that cannot be loaded, and so is dropped."""
+    """A wake file that cannot be loaded, and so is dropped (or what ``outcome`` says instead)."""
 
-    def __init__(self, line: str, element: str, filename: str, error: Exception, code: str):
-        super().__init__(f"{_line(line)}: could not load {element}'s wake {filename} ({error}); {code} drops it.")
+    def __init__(self, line: str, element: str, filename: str, error: Exception, code: str, outcome: str = "drops it"):
+        super().__init__(f"{_line(line)}: could not load {element}'s wake {filename} ({error}); {code} {outcome}.")
 
 
 class ProgramsUnsupportedWarning(UnsupportedWarning):

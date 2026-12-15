@@ -319,17 +319,17 @@ class cheetahLattice(frameworkLattice):
             pin = deepcopy(self.pin)
             pin.particles = cheetah_particles(lab, E0, p0c, t0)
             pin.energy = sqrt(p0c**2 + E0**2)
-            start = None if self.reference_start is None else (t0, self.reference_start[1], p0c)
+            clock = None if self.reference_start is None else self.reference_clock(segment, (t0, self.reference_start[1], p0c))
             twiss = {k: [] for k in twiss_keys}
             for beam in segment.beam_along_segment_generator(pin):
                 for k in twiss_keys:
                     twiss[k].append(getattr(beam, k))
             beams = {
-                self.laura_name(e): cheetah_lab_coordinates(e.get_read_beam(), E0, start)
+                self.laura_name(e): cheetah_lab_coordinates(e.get_read_beam(), E0, clock)
                 for e in segment.elements if isinstance(e, Screen)
             }
             if not end_is_screen:
-                beams[self.end] = cheetah_lab_coordinates(beam, E0, start)
+                beams[self.end] = cheetah_lab_coordinates(beam, E0, clock)
             return {k: stack(v) for k, v in twiss.items()}, beams
 
         incoming = self.incoming_tangents or {"parameters": [], "values": [], "tangent": np.zeros((len(lab), 6, 0))}
@@ -354,12 +354,29 @@ class cheetahLattice(frameworkLattice):
             "beams": {n: stack([t[1][n] for t in tangents], -1).numpy() for n in tangents[0][1]},
         }
 
+    def reference_clock(self, segment, start: tuple) -> tuple:
+        """
+        The reference's time of flight through ``segment``, element by element, as Cheetah gains energy:
+        a :func:`~simba.Modules.Beams.cheetah.reference_clock` from ``start = (t0, s0, p0)``.
+        """
+        from cheetah.accelerator import Cavity
+        from torch import cos, deg2rad
+        from ...Modules.Beams.cheetah import reference_clock
+
+        elements = segment.flattened().elements
+        charge = -float(self.pin.species.num_elementary_charges)
+        return reference_clock(
+            [e.length for e in elements],
+            [charge * e.voltage * cos(deg2rad(e.phase)) if isinstance(e, Cavity) else 0.0 for e in elements],
+            self.rest_energy, start,
+        )
+
     def s_and_z(self, s: np.ndarray) -> tuple:
         """Cheetah's ``s`` along :attr:`segment` as the lattice's ``(s, z)``."""
         svals = s - s[0]
         return svals + self.entrance_s, self.getZAtS(svals)
 
-    def write_screen_beam(self, name: str, scr: Any) -> rbf.beam:
+    def write_screen_beam(self, name: str, scr: Any, t_reference: float) -> rbf.beam:
         """
         Write the Cheetah beam at element ``name`` as openPMD.
 
@@ -369,6 +386,8 @@ class cheetahLattice(frameworkLattice):
             Element name
         scr: cheetah.ParticleBeam
             Beam read at the screen
+        t_reference: float
+            When the reference reaches it [s]
 
         Returns
         -------
@@ -387,7 +406,7 @@ class cheetahLattice(frameworkLattice):
             zstart=zstart,
             s=scr.s.numpy(),
             ref_index=self.ref_idx,
-            start=self.reference_start,
+            t_reference=t_reference,
         )
         rbf.openpmd.write_openpmd_beam_file(
             beam,
@@ -414,6 +433,7 @@ class cheetahLattice(frameworkLattice):
     def postProcess(self) -> None:
         """Write the screen and end beams as openPMD, and the twiss HDF5 if ``save_twiss``."""
         from cheetah.accelerator import Screen
+        from ...Modules.Beams.cheetah import clock_time
 
         screens = {}
         for element in self.segment.elements:
@@ -421,14 +441,18 @@ class cheetahLattice(frameworkLattice):
                 screens.update({self.laura_name(element): element.get_read_beam()})
         if not isinstance(self.segment.elements[-1], Screen):
             screens.update({self.end: self.pout})
+        clock = self.reference_clock(self.segment, self.reference_start)  # as the gradients' (track_tangents)
         end = screens.pop(self.end, None)
-        written = [item for item in screens.items() if self.writes_output(item[0])]
+        written = [
+            (name, scr, float(clock_time(scr.s, clock)))
+            for name, scr in screens.items() if self.writes_output(name)
+        ]
         self.convert_outputs(lambda item: self.write_screen_beam(*item), written)
         if end is not None:
-            self.global_parameters["beam"] = self.write_screen_beam(self.end, end)
+            self.global_parameters["beam"] = self.write_screen_beam(self.end, end, float(clock_time(end.s, clock)))
         beam_tangents = {}
         if self.tangents is not None:
-            for name in [name for name, _ in written] + ([self.end] if end is not None else []):
+            for name in [item[0] for item in written] + ([self.end] if end is not None else []):
                 basename = self.output_basename(name)
                 outname = f'{self.global_parameters["master_subdir"]}/{basename}.openpmd.hdf5'
                 beam_tangents[basename] = self.tangents["beams"][name]
