@@ -34,6 +34,7 @@ from laura.models.magnetic import brho as laura_brho
 from laura.models.physical import Position
 from laura.models.element import PhysicalBaseElement, Quadrupole, Sextupole, Octupole
 from laura.translator.converters.section import SectionLatticeTranslator
+from laura.translator.converters.base import wake_weight  # one rule for LAURA's codes and SIMBA's
 
 from . import exceptions
 from .Modules.DeviceProgram import DeviceProgram
@@ -478,7 +479,7 @@ class frameworkLattice(BaseModel):
 
     reference_start: tuple | None = None
     """(t, s, p) of the input beam's reference, so codes that track relative to it can
-    write absolute times; see :func:`~simba.FrameworkHelperFunctions.reference_time`."""
+    write absolute times; see :func:`~simba.FrameworkHelperFunctions.reference_clock`."""
 
     remote_setup: Dict = Field({}, repr=False)
     """Settings for running executables remotely; holds the SSH password."""
@@ -2948,9 +2949,12 @@ class frameworkLattice(BaseModel):
 
     def wake_tables(self, code: str) -> dict:
         """
-        ``{name: (field, n_cells)}``: the wake field map of each element of
-        :attr:`wakefields_and_cavity_wakefields` with ``wakefield_enable``, its
-        table per cell. One that will not load is warned of, as ``code`` drops it.
+        ``{name: (field, weight)}``: the wake field map of each element of
+        :attr:`wakefields_and_cavity_wakefields` with ``wakefield_enable``, and
+        how many of its table the element adds up to
+        (:func:`~laura.translator.converters.base.wake_weight`).
+        One that will not load is warned of, as ``code`` drops it, and so are
+        the parts of a ``TaylorWake`` beyond its longitudinal and dipole wakes.
         """
         from laura.translator.utils.fields import FieldMap
         from laura.translator.utils.functions import expand_substitution
@@ -2968,7 +2972,9 @@ class frameworkLattice(BaseModel):
                 except Exception as exc:
                     warn(exceptions.UnreadableWakeWarning(self.objectname, elem.name, filename, exc, code))
                     continue
-            tables[elem.name] = (field, cells)
+            if isinstance(field, FieldMap):
+                field._warn_dropped_wake(code)
+            tables[elem.name] = (field, wake_weight(elem, field))
         return tables
 
     @property
