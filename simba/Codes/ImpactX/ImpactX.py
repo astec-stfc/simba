@@ -360,7 +360,7 @@ class impactxLattice(frameworkLattice):
             d["name"]: d["ds"] for d in self.dicts if d["type"] in ("RFCavity", "Drift", "ChrDrift", "ExactDrift")
         }
         wakes = {}
-        for name, (field, cells) in self.wake_tables("ImpactX").items():
+        for name, (field, weight) in self.wake_tables("ImpactX").items():
             carrier = next((n for n in (name, f"{name}_out") if lengths.get(n)), None)
             longitudinal = getattr(field.Wz, "value", None)
             if carrier is None or longitudinal is None:
@@ -374,7 +374,7 @@ class impactxLattice(frameworkLattice):
             order = np.argsort(s)
             z = np.linspace(0.0, s[order][-1], len(s))
             wz = np.interp(z, s[order], np.asarray(longitudinal.val, dtype=float)[order])
-            wakes[carrier] = {"z_data": z.tolist(), "wake_z_data": (cells * wz / lengths[carrier]).tolist()}
+            wakes[carrier] = {"z_data": z.tolist(), "wake_z_data": (weight * wz / lengths[carrier]).tolist()}
         return wakes
 
     @staticmethod
