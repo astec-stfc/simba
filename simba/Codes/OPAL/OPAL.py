@@ -414,6 +414,9 @@ class opalLattice(frameworkLattice):
         return beam
 
     def postProcess(self):
+        if os.path.exists(self._start_time_file):
+            with open(self._start_time_file) as f:
+                self.start_time = float(f.read())
         entrance = self.getSValues(as_dict=True, at_entrance=True)
         svals = {
             s.name: entrance[s.name] + s.physical.length / 2 for s in self.screens_and_bpms
@@ -490,6 +493,11 @@ class opalLattice(frameworkLattice):
                 with contextlib.suppress(TypeError):
                     f.create_dataset(k, data=np.array(v))
 
+    @property
+    def _start_time_file(self) -> str:
+        """Where :meth:`hdf5_to_opal` keeps :attr:`start_time`, for a :meth:`postProcess` run on its own."""
+        return f'{self.global_parameters["master_subdir"]}/{self.objectname}.start_time'
+
     def hdf5_to_opal(self):
         emitted = self.emitted
         beam, start = self.global_parameters["beam"], self.local_z(self.startObject.physical.start)
@@ -498,6 +506,7 @@ class opalLattice(frameworkLattice):
         self.start_time = 0.0 if emitted else float(
             np.mean(beam.t.val - (start - beam.z.val) / (beam.Bz.val * speed_of_light))
         )
+        saveFile(self._start_time_file, repr(self.start_time))
         rbf.opal.write_opal_beam_file(
             self.global_parameters["beam"],
             self.global_parameters["master_subdir"] + "/" + os.path.basename(self.particle_definition) + '.opal',

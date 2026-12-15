@@ -50,9 +50,6 @@ elementary_charge = constants.elementary_charge
 
 madx_accelerating_types = ("rfcavity", "twcavity")
 
-# drift kept ahead of each inverse-drift map, so observation points either side of a
-# step-back do not share an s (MAD-X tracking output is matched to them by s); MAD-X
-# drops drifts of ~1e-6 m, so keep it well above that
 STEP_BACK_GAP = 1e-4
 
 # MAD-X particle names for the species supported by the beam object
@@ -395,11 +392,10 @@ class madxLattice(frameworkLattice):
                             estr, self._design_energy = self.rs_matrix_cavity(
                                 estr, d.physical.length, at, self._design_energy
                             )
-                        elif (
-                            self.cavity_model.lower() == "sliced"
-                            and self.nslice_rfcavity > 1
-                        ):
-                            estr = self.slice_cavity(estr, d.physical.length, at)
+                        elif self.cavity_model.lower() in ("sliced", "thin"):
+                            estr, self._design_energy = self.slice_cavity(
+                                estr, d.physical.length, at, self._design_energy
+                            )
                     elif d.structure_type == "TravellingWave":
                         if self.cavity_model.lower() == "rsmatrix" and not self.fixed_reference:
                             estr, self._design_energy = self.tw_matrix_cavity(
@@ -407,11 +403,10 @@ class madxLattice(frameworkLattice):
                                 end1_focus=bool(d.simulation.end1_focus),
                                 end2_focus=bool(d.simulation.end2_focus),
                             )
-                        elif (
-                            self.cavity_model.lower() == "sliced"
-                            and self.nslice_rfcavity > 1
-                        ):
-                            estr = self.slice_cavity(estr, d.physical.length, at)
+                        elif self.cavity_model.lower() in ("sliced", "thin"):
+                            estr, self._design_energy = self.slice_cavity(
+                                estr, d.physical.length, at, self._design_energy
+                            )
                 lines.append(estr)
             lines.append("endsequence;")
             seqstr = "\n".join(lines)
@@ -586,16 +581,22 @@ class madxLattice(frameworkLattice):
         )
         return matrixstr + "\n" + cavstr + "\n" + self._cavity_time_saved(elemname, L, at, energy, energy + de), energy + de
 
-    def _cavity_time_saved(self, elemname: str, L: float, at: float, energy: float, energy_out: float) -> str:
+    def _cavity_time_saved(
+        self, elemname: str, L: float, at: float, energy: float, energy_out: float, kicks: int = 0
+    ) -> str:
         """
-        A zero-length ``MATRIX`` after the thin ``RFCAVITY``, whose ``kick5`` gives the design particle back
-        the time it saves by speeding up along the cavity: the ``MATRIX`` has no time terms, so MAD-X crosses
-        it at the segment's ``beta0``, the cavity entrance's (segments end at each cavity).
-        ``T = -c dt``, and the energy gain is linear in ``s``, so ``int E/p ds = L dp/dE``.
+        A zero-length ``MATRIX`` at the cavity exit, whose ``kick5`` gives the design particle the
+        correct time.
         """
         m0 = self.rest_energy
+        if kicks:  # the energy over each drift, half a slice at either end
+            E = np.linspace(energy, energy_out, kicks + 1)
+            lengths = np.r_[0.5, np.ones(kicks - 1), 0.5] * L / kicks
+        else:
+            E, lengths = np.array([energy]), np.array([L])
+        model = float(np.sum(lengths * E / np.sqrt(E**2 - m0**2)))
         p0, p1 = np.sqrt(energy**2 - m0**2), np.sqrt(energy_out**2 - m0**2)
-        saved = L * energy / p0 - L * (p1 - p0) / (energy_out - energy)
+        saved = model - L * (p1 - p0) / (energy_out - energy)
         return f"{elemname}_TOF: matrix, l = 0, kick5 = {saved}, at = {at + L / 2.0};"
 
     def tw_matrix_cavity(
@@ -677,10 +678,11 @@ class madxLattice(frameworkLattice):
         )
         return matrixstr + "\n" + cavstr + "\n" + self._cavity_time_saved(elemname, L, at, energy, energy_out), energy_out
 
-    def slice_cavity(self, cavstring: str, length: float, at: float) -> str:
+    def slice_cavity(self, cavstring: str, length: float, at: float, energy: float) -> tuple:
         """
-        Split a cavity into :attr:`nslice_rfcavity` equal sub-cavities, so thin
-        tracking reproduces adiabatic damping.
+        Split a cavity into :attr:`nslice_rfcavity` equal sub-cavities (one for the
+        ``thin`` :attr:`cavity_model`), so thin tracking reproduces adiabatic damping,
+        and correct the design particle's time of flight (:meth:`_cavity_time_saved`).
 
         Parameters
         ----------
@@ -690,26 +692,34 @@ class madxLattice(frameworkLattice):
             Cavity length [m]
         at: float
             Cavity centre within the segment [m]
+        energy: float
+            Design total energy at the cavity entrance [eV]
 
         Returns
         -------
-        str
-            Sub-cavity definitions, or `cavstring` if it cannot be sliced safely
+        tuple
+            (sub-cavity definitions, or `cavstring` if it cannot be sliced safely; exit energy [eV])
         """
-        n = int(self.nslice_rfcavity)
-        if n <= 1 or length <= 0:
-            return cavstring
-        # deferred (":=") expressions cannot be rescaled safely
-        if ":=" in cavstring:
-            return cavstring
+        n = max(int(self.nslice_rfcavity), 1) if self.cavity_model.lower() == "sliced" else 1
+        if length <= 0 or ":=" in cavstring:
+            return cavstring, energy
         elemname, etype, attrs = self.parse_madx_element(cavstring)
         if etype not in madx_accelerating_types:
-            return cavstring
+            return cavstring, energy
         try:
             volt = float(attrs.get("volt", 0.0))
+            lag = float(attrs.get("lag", 0.0))
             L = float(attrs.get("l", length))
         except ValueError:
-            return cavstring
+            return cavstring, energy
+        de = volt * 1e6 * np.sin(2 * np.pi * lag)  # MV -> eV
+        timing = (
+            ""
+            if self.fixed_reference or energy <= self.rest_energy or L <= 0 or abs(de) < 1e-9 * energy
+            else "\n" + self._cavity_time_saved(elemname, L, at, energy, energy + de, kicks=n)
+        )
+        if n == 1:
+            return cavstring + timing, energy + de
         others = {
             k: v for k, v in attrs.items() if k not in ("volt", "l", "at")
         }
@@ -723,7 +733,7 @@ class madxLattice(frameworkLattice):
                 + [f"at = {slat}"]
             )
             lines.append(f"{slname}: rfcavity, {attrstr};")
-        return "\n".join(lines)
+        return "\n".join(lines) + timing, energy + de
 
     def write(self) -> None:
         """

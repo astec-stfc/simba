@@ -9,7 +9,7 @@ from simba.Codes.Generators import frameworkGenerator
 from laura.models.element import Marker, Plasma, Wiggler
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
-from helpers import skip_missing
+from helpers import skip_missing, BMAD_SO
 from simba.Codes.Executables import Executables, is_found
 
 needs_container = pytest.mark.needs_container
@@ -179,7 +179,11 @@ def test_output_timestamps(tmp_path, code, container_runtime, fodo_elements):
         beam.Particles.t = UnitValue(np.array(beam.Particles.t.val) + 1e-9, "s")
         beam.write_openpmd_beam_file(path)
 
-    output_file = _track_lattice(tmp_path, code, container_runtime, fodo_elements, before_track=later)
+    framework = _run_lattice(tmp_path, code, container_runtime, fodo_elements, before_track=later)
+    output_file = os.path.join(framework.subdirectory, "M3.openpmd.hdf5")
+    if code == "opal":  # postProcess on its own, as after a remote run, started OPAL's clock at 0 again
+        framework["FODO"].start_time = 0.0
+        framework["FODO"].postProcess()
     beam_in = load_file(os.path.join(os.path.dirname(output_file), "M1.openpmd.hdf5"))
     beam = load_file(output_file)
     flight = np.mean(beam.t.val) - np.mean(beam_in.t.val)
@@ -199,7 +203,7 @@ def test_bmad_times_the_bunch_not_its_reference_particle(tmp_path, fodo_elements
     from simba.Modules.Beams.openpmd import read_particle_group
     skip_missing("bmad")
     # the library the other tests start Tao from: pytao can start only one per process
-    libtao = os.path.expanduser("~/Documents/bmad-ecosystem/production/lib/libtao.so")
+    libtao = BMAD_SO
     if not os.path.exists(libtao):
         pytest.skip("Bmad libtao not installed")
 
@@ -231,6 +235,7 @@ def test_reference_time_through_acceleration():
 
 def _cavity_line(tmp_path, code):
     from laura.models.element import RFCavity, Quadrupole
+    code, _, cavity_model = code.partition(":")  # "madx:sliced": the code, then its cavity_model
     skip_missing(code)
     cavity = RFCavity(
         name="CAV1", machine_area="FODO", physical={"length": 0.5, "middle": {"x": 0.0, "y": 0.0, "z": 1.25}},
@@ -242,13 +247,14 @@ def _cavity_line(tmp_path, code):
         name="Q0", machine_area="FODO", magnetic={"length": 1.0, "k1l": 0.0},
         physical={"length": 1.0, "middle": {"x": 0.0, "y": 0.0, "z": 4.0}},
     )
-    return _run_lattice(tmp_path, code, None, [cavity, m2, drift])
+    before = (lambda framework: setattr(framework["FODO"], "cavity_model", cavity_model)) if cavity_model else None
+    return _run_lattice(tmp_path, code, None, [cavity, m2, drift], before_track=before)
 
 
-@pytest.mark.parametrize("code", ["ocelot", "xsuite", "cheetah", "impactx", "madx"])
+@pytest.mark.parametrize("code", ["ocelot", "xsuite", "cheetah", "impactx", "madx", "madx:sliced", "madx:thin"])
 def test_output_timestamps_across_a_cavity(tmp_path, code):
     """1 m of drift, then 0.5 m of cavity taking 5 to 30 MeV/c, linearly in s: int E/p ds = L dp/dE. MAD-X
-    crossed it at the entrance's speed, 7 ps late here."""
+    crossed it at the entrance's speed, 7 ps late here; its sliced model 66 fs and its thin one 3 ps."""
     from scipy.constants import c
     from simba.Modules.Beams import load_file
     framework = _cavity_line(tmp_path, code)
@@ -334,7 +340,7 @@ def _chicane_flights(framework):
 
 def _bmad_libtao():
     # the library the other tests start Tao from: pytao can start only one per process
-    libtao = os.path.expanduser("~/Documents/bmad-ecosystem/production/lib/libtao.so")
+    libtao = BMAD_SO
     if not os.path.exists(libtao):
         pytest.skip("Bmad libtao not installed")
     return libtao

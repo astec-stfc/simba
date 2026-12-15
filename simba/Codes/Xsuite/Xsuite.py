@@ -685,7 +685,7 @@ class xsuiteLattice(frameworkLattice):
         from xtrack import Cavity, ReferenceEnergyIncrease
 
         mass = float(self.line.particle_ref.mass0)
-        s = np.append(self.line.get_s_elements(), self.line.get_length())
+        s = np.asarray(self.line.get_table().s)  # every element's entrance, then the line's end
         steps = [e.Delta_p0c if isinstance(e, ReferenceEnergyIncrease) else 0.0 for e in self.line.elements]
         gains = np.diff(np.hypot(self.reference_start[2] + np.cumsum([0.0, *steps]), mass))
         cavities = [i for i, e in enumerate(self.line.elements) if isinstance(e, Cavity)]
