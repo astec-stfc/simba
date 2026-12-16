@@ -62,8 +62,8 @@ def simulation():
         import impactx
 
         sim = impactx.ImpactX()
-        cpus = getattr(os, "process_cpu_count", os.cpu_count)()
-        sim.omp_threads = "system" if "OMP_NUM_THREADS" in os.environ else cpus
+        if "OMP_NUM_THREADS" in os.environ:
+            sim.omp_threads = "system"
         amr.ParmParse("diag").add("enable", False)
         sim.particle_shape = 2
         sim.space_charge = "false"
