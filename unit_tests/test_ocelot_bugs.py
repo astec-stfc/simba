@@ -35,12 +35,32 @@ def test_csr_stays_off_the_cavities():
            SBend(l=0.5, angle=-0.1), Quadrupole(l=0.1), Drift(l=1), Cavity(l=1, v=0.01),
            SBend(l=0.5, angle=0.0), Drift(l=1), SBend(l=0.5, angle=0.05), Drift(l=1)]
     fake = SimpleNamespace(lat_obj=SimpleNamespace(sequence=seq))
-    assert ocelotLattice.csr_regions(fake) == [(seq[2], seq[6]), (seq[10], seq[11])]
+    # from just after the cavity before (or the start), for the straight approach
+    assert ocelotLattice.csr_regions(fake) == [(seq[1], seq[6]), (seq[8], seq[11])]
+    assert ocelotLattice.csr_regions(SimpleNamespace(lat_obj=SimpleNamespace(sequence=seq[1:])))[0][0] is seq[1]
 
 
-def test_csr_stays_off_an_undulator():
-    """A laser-heater chicane: CSR over each half, not the undulator between them,
-    where Ocelot would need the reference energy for its Runge-Kutta orbit."""
+def test_csr_gets_the_design_energy_where_it_starts_and_its_steps():
+    """Ocelot's CSR refuses an undulator in its region without the energy."""
+    from types import SimpleNamespace
+
+    from ocelot import Cavity, Drift, SBend
+    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+
+    seq = [Cavity(l=1, v=0.01), Drift(l=1), SBend(l=0.5, angle=0.1), Drift(l=1),
+           Cavity(l=1, v=0.02, phi=60), SBend(l=0.5, angle=0.1), Drift(l=1)]
+    fake = SimpleNamespace(lat_obj=SimpleNamespace(sequence=seq), file_block={}, pin=SimpleNamespace(E=0.13),
+                           nbin_csr=400, csr_bins=100, mbin_csr=5, sigmamin_csr=1e-5,
+                           csr_traj_step=0.0005, csr_apply_step=0.001)
+    fake.csr_regions = lambda: ocelotLattice.csr_regions(fake)
+    csr, _, _ = ocelotLattice.physproc_csr(fake)
+    assert [c.energy for c in csr] == pytest.approx([0.14, 0.15])
+    assert {(c.traj_step, c.apply_step) for c in csr} == {(0.0005, 0.001)}
+
+
+def test_csr_spans_a_laser_heater_undulator():
+    """A laser-heater chicane is one CSR region, undulator and all: with the energy
+    (see the test above), Ocelot's CSR follows its Runge-Kutta orbit through it."""
     from types import SimpleNamespace
 
     from ocelot import Drift, SBend, Undulator
@@ -50,7 +70,7 @@ def test_csr_stays_off_an_undulator():
            Undulator(lperiod=0.05, nperiods=10, Kx=2.7), Drift(l=0.4),
            SBend(l=0.1, angle=-0.03), Drift(l=0.4), SBend(l=0.1, angle=0.03), Drift(l=1)]
     fake = SimpleNamespace(lat_obj=SimpleNamespace(sequence=seq))
-    assert ocelotLattice.csr_regions(fake) == [(seq[0], seq[3]), (seq[6], seq[9])]
+    assert ocelotLattice.csr_regions(fake) == [(seq[0], seq[9])]
 
 
 def test_mbi_keeps_the_bunching_it_tracked(tmp_path):
