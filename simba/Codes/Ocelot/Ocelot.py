@@ -25,7 +25,6 @@ with open(
     os.path.dirname(os.path.abspath(__file__)) + "/ocelot_defaults.yaml",
 ) as infile:
     oceglobal = safe_load(infile)
-from lox.worker.thread import ScatterGatherDescriptor
 from typing import Dict, List, Any, ClassVar, TYPE_CHECKING
 from warnings import warn
 
@@ -111,11 +110,6 @@ class ocelotLattice(frameworkLattice):
     """
     A line converted to an Ocelot ``MagneticLattice`` and tracked through it.
     """
-
-    screen_threaded_function: ClassVar[ScatterGatherDescriptor] = (
-        ScatterGatherDescriptor
-    )
-    """Threaded converter of screen outputs to :class:`~simba.Modules.Beams.beam` files."""
 
     code: str = "ocelot"
     """The lattice object type."""
@@ -552,6 +546,9 @@ class ocelotLattice(frameworkLattice):
         def start_turn(turn):
             self.pout = self.apply_ramp(self.pout, turn)
 
+        from .savebeamopenpmd import PendingBeams
+        pending = PendingBeams() if self.global_parameters.get("conversion_workers", 1) > 1 else None
+
         def track_pass(turn, pass_index, name_turn, record):
             navi = self.navi_setup(
                 turn=name_turn,
@@ -559,6 +556,7 @@ class ocelotLattice(frameworkLattice):
                 beam_turn=turn,
                 reference_energy=self.pout.E if self.fixed_reference else None,
                 pass_index=pass_index if self.uses_reference_clock else None,
+                pending=pending,
             )
             navi.go_to_start()
             with lattice_pass(self.lat_obj):
@@ -573,6 +571,10 @@ class ocelotLattice(frameworkLattice):
             for process in list(navi.process_table.kick_proc_list):
                 process.z0 = navi.z0
                 process.apply(self.pout, 0)
+            if pending:  # after the end-of-line writes above, which queue here too
+                beam = self.global_parameters["beam"]
+                self.convert_outputs(lambda item: item[0].write(item[1], deepcopy(beam)), pending)
+                pending.clear()
             if self.mbi_navi is not None:
                 self.mbi_navi = next(p for p in navi.process_table.proc_list if isinstance(p, type(self.mbi_navi)))
 
@@ -909,6 +911,7 @@ class ocelotLattice(frameworkLattice):
         beam_turn: int | None = None,
         reference_energy: float | None = None,
         pass_index: int | None = None,
+        pending: list | None = None,
     ) -> "Navigator":
         """
         A ``Navigator`` with this pass's physics processes (space charge, CSR, wakes,
@@ -928,6 +931,9 @@ class ocelotLattice(frameworkLattice):
         pass_index: int, optional
             0-based pass, for the written beams' ``t`` (see :meth:`reference_time`);
             None keeps Ocelot's own clock, as in a linac
+        pending: list, optional
+            Collects the screens' beams for converting after the pass, instead of
+            during it; see :class:`~simba.Codes.Ocelot.savebeamopenpmd.SaveBeamOpenPMD`
 
         Returns
         -------
@@ -936,6 +942,7 @@ class ocelotLattice(frameworkLattice):
         """
         from ocelot import Twiss
         from .navigator import PassNavigator
+        from ocelot.cpbd.physics_proc import PhysProc
         from .savebeamopenpmd import SaveBeamOpenPMD
         from .mbi import MBI
         navi_processes = []
@@ -1034,7 +1041,6 @@ class ocelotLattice(frameworkLattice):
             navi_processes += [bend]
             navi_locations_start += [start]
             navi_locations_end += [end]
-        recorded = self.screens_and_markers_and_bpms + self.apertures
         if pass_index is None and write_beams:  # a linac: the reference's time of flight, element by element, as Ocelot gains energy
             sequence = self.lat_obj.sequence
             clock = reference_clock(
@@ -1048,10 +1054,16 @@ class ocelotLattice(frameworkLattice):
             return self.reference_time(s, pass_index)
 
         file_turn = turn if self.bundles_turns else None
-        for w in recorded if write_beams else []:
-            if w.name == self.names[-1] or not self.writes_output(w.name):
+        apertures = self.apertures
+        for w in self.screens_and_markers_and_bpms + apertures if write_beams else []:
+            if w.name in (self.names[-1], self.start):
                 continue
             loc = self.lat_obj.sequence[self.names.index(w.name)]
+            navi_locations_start += [loc]
+            navi_locations_end += [loc]
+            if w in apertures or not self.writes_output(w.name):
+                navi_processes += [PhysProc()]
+                continue
             navi_processes += [
                 SaveBeamOpenPMD(
                     filename=self.output_beam_file(w.name),
@@ -1062,10 +1074,9 @@ class ocelotLattice(frameworkLattice):
                     beam_turn=beam_turn,
                     t_reference=t_reference(sval_in[w.name]),
                     file_turn=file_turn,
+                    pending=pending,
                 )
             ]
-            navi_locations_start += [loc]
-            navi_locations_end += [loc]
         if write_beams:
             loc = self.lat_obj.sequence[-1]
             navi_processes += [

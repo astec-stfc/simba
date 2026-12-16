@@ -12,7 +12,7 @@ import os
 import pickle
 import yaml
 import inspect
-from typing import Any, Dict, Literal
+from typing import Any, ClassVar, Dict, Literal
 from pprint import pprint
 import numpy as np
 from copy import deepcopy
@@ -192,7 +192,19 @@ class Framework(BaseModel):
     """Delete code output files after tracking."""
 
     conversion_workers: int = 1
-    """Processes for converting screen outputs to openPMD (elegant only, for now); 1 converts them one by one."""
+    """Forked processes for converting screen outputs to openPMD; 1 converts them one by one.
+    More than 1 is faster for many large beams, but forks a process that may hold native threads."""
+
+    end_beams_only: bool = False
+    """Write output beams only at the end of each line, not at its screens and markers.
+    Native output files are still written."""
+
+    _global_keys: ClassVar[Dict[str, str]] = {
+        "delete_output_files": "delete_tracking_files",
+        "conversion_workers": "conversion_workers",
+        "end_beams_only": "end_beams_only",
+    }
+    """Fields copied into :attr:`global_parameters`, kept in step when set later."""
 
     global_parameters: Dict = {}
     """Global parameters shared with all lattices and elements."""
@@ -280,6 +292,7 @@ class Framework(BaseModel):
             "GPTLICENSE": gptlicense,
             "delete_tracking_files": self.delete_output_files,
             "conversion_workers": self.conversion_workers,
+            "end_beams_only": self.end_beams_only,
             "astra_use_wsl": astra_use_wsl,
             "master_lattice": self.master_lattice,
             "container_runtime": self.container_runtime,
@@ -391,6 +404,12 @@ class Framework(BaseModel):
         if self.overwrite is None:
             self.overwrite = True
         self.updateGlobalParameters()
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name in self._global_keys:
+            self.global_parameters[self._global_keys[name]] = getattr(self, name)
+            self.updateGlobalParameters()
 
     def updateGlobalParameters(self):
         for object_lists in [self.latticeObjects, self.groupObjects]:
@@ -1646,13 +1665,15 @@ class Framework(BaseModel):
         return sorted(allZ, key=lambda x: x[2][0])
 
     def _line_output_names(self, lattice_name: str) -> set:
-        """Element names ``lattice_name`` writes an output beam for: screens, markers, BPMs and its end."""
+        """Element names ``lattice_name`` writes an output beam for: those of its screens, markers
+        and BPMs it :meth:`~simba.Framework_objects.frameworkLattice.writes_output` for, and its end."""
         latt = self.latticeObjects.get(lattice_name)
         if latt is None:
             return set()
         names = {
             element.name
             for element in getattr(latt, "screens_and_markers_and_bpms", [])
+            if latt.writes_output(element.name)
         }
         end = getattr(latt, "end", None)
         if isinstance(end, str):

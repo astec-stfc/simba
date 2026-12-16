@@ -8,6 +8,7 @@ and `Tao manual`_.
 """
 
 import contextlib
+import os
 from copy import deepcopy
 from functools import cache
 from pathlib import Path
@@ -293,7 +294,8 @@ class bmadLattice(frameworkLattice):
         self.particle_definition = self.input_particle_definition
         if self.libtao is None:
             libtao = self.executables["tao"][0]
-            self.libtao = libtao if Path(libtao).is_file() else ""
+            use_simcodes = Path(libtao).is_file() and not os.getenv("PYTAO_LIB_PATH")
+            self.libtao = libtao if use_simcodes else ""
 
     def preProcess(self) -> None:
         """Load the input beam and write it as a Bmad beam file."""
@@ -890,6 +892,7 @@ class bmadLattice(frameworkLattice):
             dict.fromkeys(
                 self._tao_name(element.name)
                 for element in self.screens_and_markers_and_bpms
+                if self.writes_output(element.name)
             )
         )
 
@@ -1440,12 +1443,10 @@ class bmadLattice(frameworkLattice):
                 self.write_beam_file(beam, end, turn)
         _, last_turn = self.output_turns()[-1]
         late = self._clock[0][self.turns - 1] if self._clock is not None else 0.0
-        final_beam = None
-        for output_name, (tao_element, zstart) in outputs.items():
-            if not self.writes_output(output_name):
-                continue
+
+        def convert(output):
+            output_name, (particles, ref_idx, species) = output
             beam = deepcopy(source_beam)
-            particles, ref_idx, species = self._particles_at(tao_element, zstart, late)
             rbf.openpmd.read_particle_group(
                 beam,
                 particles,
@@ -1457,8 +1458,16 @@ class bmadLattice(frameworkLattice):
                 beam.set_particle_species(species, primary=source_beam.species)
             beam.turn = self.beam_turn(last_turn)
             self.write_beam_file(beam, output_name, last_turn)
-            if output_name == end:
-                final_beam = beam
+            return beam
+
+        fetched = {
+            output_name: self._particles_at(tao_element, zstart, late)
+            for output_name, (tao_element, zstart) in outputs.items()
+            if self.writes_output(output_name)
+        }
+        final = fetched.pop(end, None)
+        self.convert_outputs(convert, fetched.items())
+        final_beam = None if final is None else convert((end, final))
         save_bmad_twiss_hdf(
             filename=str(
                 Path(self.global_parameters["master_subdir"])

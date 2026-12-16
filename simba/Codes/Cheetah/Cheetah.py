@@ -17,9 +17,6 @@ from functools import reduce
 from warnings import warn
 from typing import Dict, Any, ClassVar
 import h5py
-import lox
-from lox.worker.thread import ScatterGatherDescriptor
-from laura.models.diagnostic import DiagnosticElement
 try:
     from laura.translator.converters.codes.cheetah import choose_cheetah_tracking_method
 except ImportError:  # a LAURA before the tracking-method option: Cheetah tracks linearly, as it did
@@ -54,11 +51,6 @@ twiss_keys = (
 
 class cheetahLattice(frameworkLattice):
     """A :class:`~simba.Framework_objects.frameworkLattice` built and tracked as a Cheetah segment."""
-
-    screen_threaded_function: ClassVar[ScatterGatherDescriptor] = (
-        ScatterGatherDescriptor
-    )
-    """Threaded conversion of Cheetah screen beams to openPMD"""
 
     code: str = "cheetah"
     """String indicating the lattice object type"""
@@ -384,21 +376,23 @@ class cheetahLattice(frameworkLattice):
         svals = s - s[0]
         return svals + self.entrance_s, self.getZAtS(svals)
 
-    @lox.thread(40)
-    def screen_threaded_function(self, scr: DiagnosticElement, outname: str, name: str, t_reference: float) -> None:
+    def write_screen_beam(self, name: str, scr: Any, t_reference: float) -> rbf.beam:
         """
-        Write a Cheetah beam as openPMD; the end's also becomes the framework beam.
+        Write the Cheetah beam at element ``name`` as openPMD.
 
         Parameters
         ----------
-        scr: cheetah.ParticleBeam
-            Beam read at the screen (despite the type hint)
-        outname: str
-            openPMD file to write
         name: str
             Element name
+        scr: cheetah.ParticleBeam
+            Beam read at the screen
         t_reference: float
             When the reference reaches it [s]
+
+        Returns
+        -------
+        :class:`~simba.Modules.Beams.beam`
+            The beam written
         """
         from ...Modules.Beams import cheetah as rbf_cheetah
         beam = rbf.beam()
@@ -414,9 +408,11 @@ class cheetahLattice(frameworkLattice):
             ref_index=self.ref_idx,
             t_reference=t_reference,
         )
-        rbf.openpmd.write_openpmd_beam_file(beam, outname)
-        if name == self.end:
-            self.global_parameters["beam"] = beam
+        rbf.openpmd.write_openpmd_beam_file(
+            beam,
+            f'{self.global_parameters["master_subdir"]}/{self.output_basename(name)}.openpmd.hdf5',
+        )
+        return beam
 
     def laura_name(self, element: Any) -> str:
         """
@@ -446,14 +442,19 @@ class cheetahLattice(frameworkLattice):
         if not isinstance(self.segment.elements[-1], Screen):
             screens.update({self.end: self.pout})
         clock = self.reference_clock(self.segment, self.reference_start)  # as the gradients' (track_tangents)
+        end = screens.pop(self.end, None)
+        written = [
+            (name, scr, float(clock_time(scr.s, clock)))
+            for name, scr in screens.items() if self.writes_output(name)
+        ]
+        self.convert_outputs(lambda item: self.write_screen_beam(*item), written)
+        if end is not None:
+            self.global_parameters["beam"] = self.write_screen_beam(self.end, end, float(clock_time(end.s, clock)))
         beam_tangents = {}
-        for name, scr in screens.items():
-            if name == self.start:
-                continue
-            basename = self.output_basename(name)
-            outname = f'{self.global_parameters["master_subdir"]}/{basename}.openpmd.hdf5'
-            self.screen_threaded_function.scatter(scr, outname, name, float(clock_time(scr.s, clock)))
-            if self.tangents is not None:
+        if self.tangents is not None:
+            for name in [item[0] for item in written] + ([self.end] if end is not None else []):
+                basename = self.output_basename(name)
+                outname = f'{self.global_parameters["master_subdir"]}/{basename}.openpmd.hdf5'
                 beam_tangents[basename] = self.tangents["beams"][name]
                 # for the line that reads this file next; see check_incoming_tangents
                 self.global_parameters.get("tangents", {})[os.path.abspath(outname)] = {
@@ -461,7 +462,6 @@ class cheetahLattice(frameworkLattice):
                     "values": self.tangents["values"],
                     "tangent": beam_tangents[basename],
                 }
-        self.screen_threaded_function.gather()
         if self.cheetahglobal["save_twiss"] and self.tws is not None:
             twsname = f'{self.global_parameters["master_subdir"]}/{self.objectname}_twiss.cheetah.hdf5'
             with h5py.File(twsname, "w") as f:

@@ -18,6 +18,9 @@ class FakeLattice:
 
     output_basename = frameworkLattice.output_basename
 
+    def writes_output(self, name):
+        return True
+
 
 class Named:
     def __init__(self, name):

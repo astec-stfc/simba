@@ -1,4 +1,6 @@
+import os
 import types
+import warnings
 
 import pytest
 from laura.models.element import (
@@ -92,9 +94,62 @@ def test_convert_outputs_converts_every_item(tmp_path, workers):
     assert sorted(p.name for p in tmp_path.iterdir()) == names
 
 
+def test_convert_outputs_runs_torch_after_the_parent_started_torch_s_threads():
+    """A forked worker running torch waited forever once torch's thread pool had started in the parent
+    (Cheetah's postProcess after its tracking). In a subprocess, so that a hang fails the test."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    script = (
+        "import torch\n"
+        "from simba.FrameworkHelperFunctions import convert_outputs\n"
+        "torch.rand(4_000_000, dtype=torch.float64).sqrt().sum()\n"
+        "convert_outputs(lambda i: torch.rand(4_000_000, dtype=torch.float64).sqrt().sum(), range(6), workers=3)\n"
+    )
+    run = subprocess.Popen([sys.executable, "-c", script], start_new_session=True)
+    try:
+        assert run.wait(timeout=120) == 0
+    finally:
+        if run.poll() is None:
+            os.killpg(run.pid, signal.SIGKILL)  # the parent and its hung workers
+            pytest.fail("convert_outputs hung")
+
+
 def test_convert_outputs_raises_a_workers_error(tmp_path):
     def convert(n):
         if n == "BAD":
             raise ValueError("no beam file for BAD")
     with pytest.raises(ValueError, match="BAD"):
         convert_outputs(convert, ["S1", "BAD", "S2"], workers=2)
+
+
+class _TwoArgumentError(Exception):
+    """Like MultipleSpeciesError: pickles, but cannot be unpickled with one argument."""
+
+    def __init__(self, a, b):
+        super().__init__(f"{a} {b}")
+
+
+@pytest.mark.parametrize("fail", [lambda: os._exit(1), lambda: (_ for _ in ()).throw(_TwoArgumentError(1, 2))],
+                         ids=["worker dies", "unpicklable error"])
+def test_convert_outputs_raises_rather_than_hangs(fail):
+    """Pool.map waited forever for a dead worker, or for an error its result thread could not unpickle."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    def convert(n):
+        if n == "BAD":
+            fail()
+    with pytest.raises((BrokenProcessPool, _TwoArgumentError)):
+        convert_outputs(convert, ["S1", "BAD", "S2"], workers=2)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_convert_outputs_passes_on_a_workers_warnings(workers):
+    def convert(n):
+        warnings.warn(f"Screen Error {n}", UserWarning)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        convert_outputs(convert, ["S1", "S2", "S3", "S4"], workers)
+    screen = sorted(str(w.message) for w in caught if w.category is UserWarning)  # not fork()'s DeprecationWarning
+    assert screen == [f"Screen Error S{i}" for i in range(1, 5)]

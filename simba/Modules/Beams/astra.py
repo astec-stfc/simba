@@ -83,19 +83,10 @@ def interpret_astra_data(self, data, normaliseZ=False, keepLost=False, reference
         self._beam.s = UnitValue(zref, units="m")
         self.reference_particle = ref.copy()
         self.reference_particle[[2, 6]] = zref, 1e9 * float(self._beam.toffset)
-    self._beam.t = UnitValue(
-        [
-            (
-                clock
-                if status == -1
-                else ((z - zref) / (-1 * Bz * constants.speed_of_light))
-            )
-            for status, z, Bz, clock in zip(
-                self._beam.status, z, self.Bz, self._beam.clock
-            )
-        ],
-        units="s",
-    )
+    beam_clock = np.asarray(self._beam.clock)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        from_z = (np.asarray(z) - zref) / (-1 * np.asarray(self.Bz) * constants.speed_of_light)
+    self._beam.t = UnitValue(np.where(np.asarray(status) == -1, beam_clock, from_z), units="s")
     self._beam.x = UnitValue(x, units="m")
     self._beam.y = UnitValue(y, units="m")
     self._beam.total_charge = UnitValue(np.sum(1.0e-9 * charge), units="C")
@@ -178,7 +169,8 @@ def write_astra_beam_file(
         ])
     else:
         zvector = self._beam.z
-    clockvector = 1.0e9 * self._beam.t
+    toffset = 0.0 if self._beam.toffset is None else float(np.asarray(self._beam.toffset))
+    clockvector = 1.0e9 * (np.asarray(self._beam.t) + toffset)
     array = np.array(
         [
             self._beam.x,
@@ -195,7 +187,6 @@ def write_astra_beam_file(
     ).transpose()
     clock_shift = 0.0
     if self.reference_particle is not None:
-        ref_particle = self.reference_particle
         nearest_idx = self.reference_particle_index or 0
     else:
         """ Offset the z position to the nominal starting position """
@@ -212,14 +203,14 @@ def write_astra_beam_file(
             # the reference (row 0) must be of the tracked species: the reader takes it as the primary one
             primary = np.flatnonzero(self.particle_species == self.species)
             nearest_idx = int(primary[find_nearest_vector(self, norm_array[primary], mean_vector)])
-        ref_particle = array[nearest_idx]
-        self.reference_particle = ref_particle
+        self.reference_particle = array[nearest_idx].copy()
         self.reference_particle_index = nearest_idx
         gap = 0.0 if zplane is None else zplane + zoffset - array[nearest_idx, 2]
         if gap:  # not 0/0 for a reference on a cathode
             clock_shift = 1e9 * gap / (np.asarray(self.Bz)[nearest_idx] * constants.speed_of_light)
     """ASTRA takes its first row as the reference: roll it there (read_astra_beam_file undoes it)."""
     array = np.roll(array, -1 * nearest_idx, axis=0)
+    ref_particle = array[0].copy()
 
     """ASTRA stores z, pz and the clock of non-reference particles relative to the reference particle."""
     array[1:, 2] = array[1:, 2] - ref_particle[2]
@@ -228,11 +219,9 @@ def write_astra_beam_file(
     if isinstance(normaliseZ, (int, float)):
         array[0, 2] += normaliseZ
     array[1:, 5] = array[1:, 5] - ref_particle[5]
-    # the reference's clock is absolute. A beam read from ASTRA keeps t relative to its reference and the reference's clock in
-    # toffset; any other's t is absolute.
-    array[1:, 6] = array[1:, 6] - array[0, 6]
-    if self._beam.toffset is not None:
-        array[0, 6] += 1e9 * float(self._beam.toffset)
+    # every clock above already has toffset (a beam read from ASTRA keeps t relative to its reference, the
+    # reference's clock in toffset); the reference's stays absolute, moved on to zplane if it had to be
+    array[1:, 6] = array[1:, 6] - ref_particle[6]
     array[0, 6] -= clock_shift
     np.savetxt(filename, array, fmt=("%.12e",) * 8 + ("%d", "%d"))
     return nearest_idx
