@@ -942,6 +942,7 @@ class ocelotLattice(frameworkLattice):
         """
         from ocelot import Twiss
         from .navigator import PassNavigator
+        from ocelot.cpbd.physics_proc import PhysProc
         from .savebeamopenpmd import SaveBeamOpenPMD
         from .mbi import MBI
         navi_processes = []
@@ -1053,10 +1054,16 @@ class ocelotLattice(frameworkLattice):
             return self.reference_time(s, pass_index)
 
         file_turn = turn if self.bundles_turns else None
-        for w in self.screens_and_markers_and_bpms if write_beams else []:
-            if w.name == self.names[-1] or not self.writes_output(w.name):
+        apertures = self.apertures
+        for w in self.screens_and_markers_and_bpms + apertures if write_beams else []:
+            if w.name in (self.names[-1], self.start):
                 continue
             loc = self.lat_obj.sequence[self.names.index(w.name)]
+            navi_locations_start += [loc]
+            navi_locations_end += [loc]
+            if w in apertures or not self.writes_output(w.name):
+                navi_processes += [PhysProc()]
+                continue
             navi_processes += [
                 SaveBeamOpenPMD(
                     filename=self.output_beam_file(w.name),
@@ -1070,8 +1077,6 @@ class ocelotLattice(frameworkLattice):
                     pending=pending,
                 )
             ]
-            navi_locations_start += [loc]
-            navi_locations_end += [loc]
         if write_beams:
             loc = self.lat_obj.sequence[-1]
             navi_processes += [

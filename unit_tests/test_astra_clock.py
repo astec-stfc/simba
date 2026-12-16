@@ -72,3 +72,7 @@ def test_a_given_reference_particle_goes_in_row_0(astra_file, tmp_path):
     out = _written(beam, tmp_path)
     assert out[0, 0] == pytest.approx(np.asarray(beam._beam.x)[3])
     _assert_relative_clocks(out, t_ns, 3)
+    # pz as the clock: main took the named reference's pz in its own units, writing the others absolute
+    pz = np.array([100e6, 98.5e6, 99.5e6, 100.5e6, 101.5e6])  # eV/c, as in astra_file
+    assert out[0, 5] == pytest.approx(pz[3])
+    assert np.sort(out[1:, 5]) == pytest.approx(np.sort(np.delete(pz, 3) - pz[3]), abs=1.0)

@@ -584,6 +584,31 @@ def test_bpms_and_end_beams_only(name, end, writes, end_beams_only):
     assert frameworkLattice.writes_output(line, name) is writes[end_beams_only]
 
 
+def test_end_beams_only_set_later_writes_less_but_keeps_ocelots_steps(tmp_path, seed_beam, monkeypatch):
+    """Every beam writer is a kick, and a kick ends a step, so a screen not written keeps a kick
+    that does nothing; the setting also reaches lines loaded before it was set."""
+    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+
+    framework = _framework(tmp_path, "ocelot", {}, seed_beam)
+    lattice = framework.latticeObjects["FODO"]
+    monkeypatch.setattr(ocelotLattice, "reference_p0c", property(lambda self: 1e9))  # no beam read
+    lattice.tw_focusing = False
+    lattice.reference_start = (0.0, 0.0, 1e9)
+    lattice.writeElements()
+
+    def kicks():
+        navi = lattice.navi_setup(write_beams=True)
+        return [(p.indx0, type(p).__name__) for p in navi.process_table.kick_proc_list]
+
+    written = kicks()
+    framework.end_beams_only = True
+    assert lattice.global_parameters["end_beams_only"] is True
+    assert lattice.output_elements == []
+    unwritten = kicks()
+    assert [i for i, _ in unwritten] == [i for i, _ in written]
+    assert ("SaveBeamOpenPMD" in dict(written).values()) and (set(dict(unwritten).values()) == {"PhysProc", "SaveBeamOpenPMD"})
+
+
 @pytest.mark.parametrize(
     "index, interval, sampled",
     [(None, 4, None), (8, 4, 2), (6, 4, None), (6, 1, 6), (0, 8, 0)],

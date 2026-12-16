@@ -148,7 +148,7 @@ class astraLattice(frameworkLattice):
         zstart = self.to_local(self.startObject.physical.start)[2]
         self.zstop = self.to_local(self.endObject.physical.end)[2]
         deck = self.deck_section.elements.elements
-        screens = [deck[e.name] for e in self.output_elements if e.name in deck]
+        screens = [deck[e.name] for e in self.astra_screens]
         if "zstart" in output_settings:
             output_settings.pop("zstart")
         self.section.astra_headers["output"] = AstraOutput(
@@ -260,6 +260,13 @@ class astraLattice(frameworkLattice):
         self.astra_headers["newrun"].input_particle_definition = self.hdf5_to_astra()
         self.astra_headers["charge"].npart = len(self.global_parameters["beam"].x)
 
+    @property
+    def astra_screens(self) -> list:
+        """The :attr:`output_elements` in the deck: ASTRA writes no screen for the others, and
+        :meth:`find_ASTRA_filename` would hand them the end of the line's beam."""
+        deck = self.section.elements.elements
+        return [e for e in self.output_elements if e.name in deck]
+
     def get_screen_scaling(self) -> int:
         """
         Find the position multiplier (100, 1000 or 10) ASTRA used in the screen filenames.
@@ -273,7 +280,7 @@ class astraLattice(frameworkLattice):
         for mult in [100, 1000, 10]:
             foundscreens = [
                 self.find_ASTRA_filename(self.objectname, e, master_run_no, mult)
-                for e in self.output_elements
+                for e in self.astra_screens
             ]
             if all(foundscreens):
                 return mult
@@ -294,7 +301,7 @@ class astraLattice(frameworkLattice):
                 mult=mult,
                 sval=offset + self.to_local(e.middle)[2],
             ),
-            self.output_elements,
+            self.astra_screens,
         )
         endelem = Screen(
             name=self.end,

@@ -2,6 +2,8 @@ import multiprocessing
 import os
 import re
 import sys
+import warnings
+from concurrent.futures import ProcessPoolExecutor
 from shutil import copyfile, SameFileError
 from warnings import warn
 import numpy as np
@@ -121,8 +123,12 @@ _CONVERSION = None
 
 
 def _convert_one(index):
+    """Convert one item, returning its warnings for the parent, which would otherwise never see them."""
     convert, items = _CONVERSION
-    convert(items[index])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")  # the parent's filters decide when it re-raises them
+        convert(items[index])
+    return [(str(w.message), w.category, w.filename, w.lineno) for w in caught]
 
 
 def _one_torch_thread():
@@ -138,7 +144,9 @@ def convert_outputs(convert, items, workers: int = 1) -> None:
 
     The workers inherit ``convert`` and ``items`` through the fork, so neither is pickled,
     but changes they make to Python objects are lost; ``convert`` should only write files.
-    Without ``fork`` (Windows) the items are converted one by one.
+    Their warnings are raised again here. A worker that dies raises ``BrokenProcessPool``.
+    Without ``fork`` (Windows), or inside a daemonic process (a ``multiprocessing.Pool``
+    worker), the items are converted one by one.
 
     Parameters
     ----------
@@ -152,16 +160,20 @@ def convert_outputs(convert, items, workers: int = 1) -> None:
     global _CONVERSION
     items = list(items)
     workers = min(workers, len(items))
-    if workers <= 1 or "fork" not in multiprocessing.get_all_start_methods():
+    if (workers <= 1 or "fork" not in multiprocessing.get_all_start_methods()
+            or multiprocessing.current_process().daemon):
         for item in items:
             convert(item)
         return
     _CONVERSION = (convert, items)
     try:
-        with multiprocessing.get_context("fork").Pool(workers, initializer=_one_torch_thread) as pool:
-            pool.map(_convert_one, range(len(items)), chunksize=max(1, len(items) // (4 * workers)))
-            pool.close()
-            pool.join()
+        with ProcessPoolExecutor(
+            workers, mp_context=multiprocessing.get_context("fork"), initializer=_one_torch_thread
+        ) as pool:
+            chunksize = max(1, len(items) // (4 * workers))
+            for caught in pool.map(_convert_one, range(len(items)), chunksize=chunksize):
+                for message, category, filename, lineno in caught:
+                    warnings.warn_explicit(message, category, filename, lineno)
     finally:
         _CONVERSION = None
 
