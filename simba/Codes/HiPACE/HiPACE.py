@@ -15,6 +15,7 @@ from math import ceil
 from typing import Dict
 
 import h5py
+import numpy as np
 from scipy.constants import c
 
 from laura.translator.utils.hipace import hipace_inputs
@@ -102,6 +103,17 @@ class hipaceLattice(frameworkLattice):
         else:
             self._zstart = float(self.startObject.physical.start.z)
 
+    def _slowest_gamma(self) -> float | None:
+        """
+        Lorentz factor of the incoming beam's slowest particle above HiPACE++'s
+        ``adaptive_threshold_uz`` (2), from which LAURA fixes a laser stage's time step.
+        """
+        if self.particle_definition is None:
+            return None
+        gamma = np.asarray(self.global_parameters["beam"].gamma.val)
+        gamma = gamma[gamma > np.sqrt(1 + 2.0**2)]
+        return float(gamma.min()) if gamma.size else None
+
     def write(self) -> None:
         """
         Write ``<name>.in`` and, with an incoming beam, ``<name>_beam.h5`` to the
@@ -113,7 +125,9 @@ class hipaceLattice(frameworkLattice):
             If the line does not hold exactly one plasma stage or plasma lens, or
             the beam starts past its end
         """
-        stages = self.section.to_hipace(include_ions=self.include_ions, directory=self.subdir)
+        stages = self.section.to_hipace(
+            include_ions=self.include_ions, directory=self.subdir, beam_gamma=self._slowest_gamma()
+        )
         if len(stages) != 1:
             raise ValueError(
                 f"{self.objectname}: a HiPACE++ line holds one plasma stage or plasma "

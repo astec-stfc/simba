@@ -5,7 +5,7 @@ import shutil
 
 import numpy as np
 import pytest
-from scipy.constants import c, e
+from scipy.constants import c, e, epsilon_0, m_e
 
 import simba.Framework as fw
 from laura import LAURA
@@ -112,6 +112,19 @@ def test_inputs_carry_the_beam_the_start_time_and_overrides(tmp_path):
     beam = rbf.beam()
     read_fbpic_beam_file(beam, os.path.join(framework.subdirectory, "L_beam.h5"), species="beam")
     assert np.average(beam.z.val) == pytest.approx(1e-5, abs=1e-6)
+
+
+def test_laser_stage_takes_its_time_step_from_the_slowest_beam_particle(tmp_path):
+    """HiPACE++ refuses an adaptive step with a laser: LAURA fixes one from the beam's gamma."""
+    stage = _stage()
+    stage.simulation.dt_bunch = "auto"
+    stage.laser = {"a0": 1.0, "wavelength": 8e-7, "waist": 3e-5, "pulse_duration_fwhm": 3e-14,
+                   "initial_position": 2e-5, "focal_position": 0.0}
+    framework = _framework(tmp_path, stage, cp=1e8)
+    framework.track(track=False, postprocess=False)
+    gamma = np.asarray(framework["L"].global_parameters["beam"].gamma.val).min()
+    omega_p = np.sqrt(1e23 * e**2 / (epsilon_0 * m_e))
+    assert float(_inputs(framework)["hipace.dt"]) == pytest.approx(2 * np.pi * np.sqrt(2 * gamma) / omega_p / 20)
 
 
 @needs_hipace
