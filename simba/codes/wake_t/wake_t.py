@@ -3,6 +3,7 @@ SIMBA Wake-T module: builds and tracks a Wake-T beamline. See `Wake-T github`_.
 
     .. _Wake-T github: https://github.com/AngelFP/Wake-T
 """
+from simba._compat import deprecated_aliases
 
 from ...framework_objects import FrameworkLattice
 from ...modules import beams as rbf
@@ -12,7 +13,6 @@ from ...modules.beams.wake_t import (
 )
 from copy import deepcopy
 from typing import List, Any
-from numpy import mean
 
 def all_subclasses(cls):
     subclasses = cls.__subclasses__()
@@ -23,7 +23,6 @@ def all_subclasses(cls):
 
 class WaketLattice(FrameworkLattice):
     """A :class:`~simba.framework_objects.FrameworkLattice` built and tracked as a Wake-T beamline."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "postProcess": "post_process",
         "preProcess": "pre_process",
@@ -56,12 +55,17 @@ class WaketLattice(FrameworkLattice):
     particle_definition: str = None
     """Name of the input particle distribution"""
 
+    bunch_z_position: float = 0
+    """Position in the Wake-T box (``xi``), in metres, at which
+    :attr:`~simba.framework_objects.FrameworkLattice.plasma_box_origin` -- the
+    incoming reference particle, or else the centroid -- is placed."""
+
     def model_post_init(self, __context):
         super().model_post_init(__context)
         self.particle_definition = self.input_particle_definition
 
     def write(self) -> None:
-        """Build the beamline via :meth:`write_elements`; Wake-T cannot write a lattice file."""
+        """Build the beamline via :meth:`writeElements`; Wake-T cannot write a lattice file."""
         self.write_elements()
 
     def write_elements(self) -> None:
@@ -93,16 +97,24 @@ class WaketLattice(FrameworkLattice):
         self.load_input_beam(prefix, self.particle_definition)
         self.pin = beam_to_particle_bunch(
             self.global_parameters["beam"],
-            zstart=mean(self.global_parameters["beam"].z.val),
+            zstart=self.plasma_box_origin - self.bunch_z_position,
         )
 
     def run(self) -> None:
-        """Track :attr:`pin` and set :attr:`bunch_list`."""
+        """
+        Track :attr:`pin` and set :attr:`bunch_list`.
+
+        ``Beamline.track`` returns snapshots only for elements with outputs (a
+        drift built without ``n_out`` has none), so the bunch it tracked in
+        place -- the true final state -- is appended rather than relying on
+        the last snapshot.
+        """
         pin = deepcopy(self.pin)
-        self.bunch_list = self.beamline.track(
+        self.bunch_list = list(self.beamline.track(
             pin,
             show_progress_bar=False,
-        )
+        ))
+        self.bunch_list.append(pin)
 
     def post_process(self) -> None:
         """Write the final bunch as openPMD to `master_subdir`."""
@@ -122,12 +134,11 @@ class WaketLattice(FrameworkLattice):
         )
 
 
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
+        "frameworkLattice": "FrameworkLattice",
         "waketLattice": "WaketLattice",
     },
 )

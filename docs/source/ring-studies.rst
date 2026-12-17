@@ -257,8 +257,9 @@ is :math:`n \cdot T_{rev}` for 0-based :math:`n`, so each backend converts.
 **Values are the element's strength as the lattice states it** — a deflection angle
 in radians for a steering element, positive toward positive *x* (or *y*), not a
 fraction of anything. Each backend converts into its own code's attribute: a
-corrector's angle is Ocelot's ``angle``, MAD-X's ``kick`` and elegant's ``ANGLE``
-unchanged, but Xtrack's ``knl[0]`` with the **sign reversed**, because a positive
+corrector's angle is Ocelot's ``angle``, MAD-X's ``kick``, elegant's ``ANGLE``
+and ImpactX's ``xkick``/``ykick`` unchanged, but Xtrack's ``knl[0]`` with
+the **sign reversed**, because a positive
 normal multipole deflects the other way there.
 
 **The default rule is** ``hold``, **and that is no code's default.** Every tracking
@@ -314,8 +315,9 @@ How each code does it
        :math:`-(K_0L - \mathrm{ANGLE})`, and ``ANGLE`` defaults to ``KNL[0]``.
        A program on one warns and is not applied; model the device as a kicker.
    * - Bmad
-     - ``set element`` inside the Tao turn loops, which are the only place Bmad
-       counts turns here.
+     - A ``ramper`` on the attribute in ``long_term_tracking``, a staircase in
+       absolute time around the reference's arrival at the element; ``set
+       element`` in Tao for the last turn.
 
 .. _energy-ramp:
 
@@ -372,7 +374,7 @@ clock.
 
 A ramp warns, and is otherwise tracked as written, when:
 
-* the code cannot ramp (Bmad -- to be implemented);
+* the code cannot ramp;
 * the run is one turn, or stops part-way up the ramp;
 * the beam does not start on it (more than 0.1% off);
 * there is no RF cavity, or the cavities' total voltage is less than the
@@ -409,13 +411,22 @@ How each code does it
    * - MAD-X
      - Between turns of SIMBA's loop: the ring's reference ``p0c`` and time are
        carried from turn to turn rather than taken from the bunch.
+   * - ImpactX
+     - Between turns of SIMBA's loop, as Ocelot: the reference is moved and each
+       particle's ``pt``, ``px`` and ``py`` re-expressed. Its strengths are
+       normalised, so the magnets follow. The exact solenoid's ``bz`` is a
+       field, so it is scaled with the reference's momentum each turn.
    * - Bmad
-     - Not supported yet; its tracking path here is single-pass.
+     - A ``ramper`` on every element's ``p0c`` in ``long_term_tracking``, held
+       from pass start to pass start. Bmad ramps ``p0c`` but not the reference
+       time each element was built with, so several element types (quadrupoles,
+       bends, kickers, ...) leave the bunch's clock running ahead turn on turn;
+       SIMBA models that slip and corrects the RF phases and output times for it.
 
-``unit_tests/test_energy_ramp.py`` tracks one ramped ring through all four
-codes. Over a 2% ramp with no RF, the ramp moves the orbit by about 1.2e-4 m.
-Xsuite and Ocelot agree with elegant to 1e-7 m and 3e-6 m. MAD-X, whose
-lenses are thin, agrees to 2e-5 m.
+``unit_tests/test_energy_ramp.py`` tracks one ramped ring through all six
+codes; Bmad agrees with elegant to 8e-8 m. Over a 2% ramp with no RF, the ramp moves the orbit by about 1.2e-4 m.
+Xsuite, Ocelot and ImpactX agree with elegant to 1e-7 m, 3e-6 m and 6e-8 m.
+MAD-X, whose lenses are thin, agrees to 2e-5 m.
 
 .. _rf-mode:
 
@@ -474,6 +485,14 @@ own. The reference reaches a cavity at
      - synchronous
      - each cavity's ``phi`` between passes. Its sign is the opposite of the
        others', because Ocelot's phase is cosine-based.
+   * - ImpactX
+     - synchronous
+     - each ``ShortRF``'s ``phase`` between passes; the lattice is rebuilt
+       every pass.
+   * - Bmad
+     - fixed
+     - a ``ramper`` on each cavity's ``phi0`` in ``long_term_tracking``, which
+       tracks in absolute time; ``set element`` in Tao for the last turn.
 
 .. note::
    **Ocelot's cavity moves the reference.** Its cavity map always adds
@@ -546,17 +565,42 @@ A code that cannot honour a setting warns and carries on.
      - yes
      - yes
    * - Bmad
-     - ring studies only
+     - yes
      - yes
      - yes (on by default)
      - yes
+     - yes
+     - yes
+     - yes
+     - no
+     - no
+   * - ImpactX
+     - yes
+     - yes
+     - quantum only
+     - yes
+     - yes
+     - yes
+     - yes
      - no
      - yes
-     - yes
+   * - BDSIM
+     - yes (circular mode)
+     - no
+     - no
+     - no
+     - no
+     - no
+     - no
      - no
      - no
 
 ASTRA, GPT, Cheetah, OPAL, Wake-T and CSRTrack track a line once and have none of these.
+
+BDSIM's turns run inside one Geant4 process, so nothing can change between them.
+It has no reference-momentum ramp, and its field modulators (a sinusoid, or one
+top-hat or linear window in time) cannot express a knotted program, so programs
+and ramps are left unsupported rather than approximated.
 
 .. _native-turns:
 
@@ -591,21 +635,52 @@ The two paths are the same tracking, and ``unit_tests/test_madx_native_turns.py`
 holds them to it turn by turn. The override is what lets that test run both.
 
 .. note::
-   Ocelot and Bmad still count turns in Python, and neither has a native turn
-   count to switch to.
+   Ocelot and ImpactX still count turns in Python, and neither has a native
+   turn count to switch to.
 
-   **Bmad.** Tao has no multi-turn beam tracking: ``beam_init`` carries no turn
-   count, ``tao.track_beam`` is one pass, and the only turn counts in Tao are
-   the dynamic-aperture scan's (which SIMBA already uses) and a
-   ``multi_turn_orbit`` plot curve, which tracks a single particle rather than a
-   beam. For general multi-turn Bmad tracking the tool is ``long_term_tracking``
-   in ``bsim`` — ``ltt%n_turns`` with ``ltt%particle_output_every_n_turns``, the
-   direct analogue of ``FFILE`` above — which is a separate executable, not
-   pytao. SIMBA does not use it today.
+   **Bmad** has no switch either: its turns are always native. Tao has no
+   multi-turn beam tracking (``beam_init`` carries no turn count), so turns 1 to
+   N-1 go through Bmad's ``long_term_tracking`` executable, which writes the beam
+   at the ring's start after each turn. Tao then tracks the last turn from that
+   beam, so the screens inside the ring and the Twiss output are the last
+   turn's. The ``long_term_tracking`` executable is set in ``Executables.yaml``.
 
    **Ocelot.** ``ocelot.cpbd.track.track()`` takes no turn argument, and
    ``track_nturns``, despite the name, takes a list of single particles and is
    the dynamic-aperture tool, not a ``ParticleArray`` path.
+
+.. note::
+   **BDSIM** takes the count natively, in its circular mode
+   (``option, circular=1, nturns=N``).
+   BDSIM builds the line in 3D and adds a terminator, which counts the turns,
+   and a teleporter, which moves each particle back to the start. The
+   teleporter only bridges a gap of 0.03 µm to 1 m along the beam, so the line
+   must close *geometrically*, through its bends.
+   A ring that closes exactly fails too, so SIMBA takes 2 µm off the last
+   drift. 1 µm of that goes to a drift after the last element, because a
+   sampler next to the terminator counts every turn twice (seen with BDSIM
+   1.7.7).
+
+   A single pass round a closed ring also runs in circular mode, with
+   ``nturns=1``. Otherwise nothing stops the particles and the run never ends.
+
+   Read ``z`` from BDSIM with care. SIMBA rebuilds it from the arrival time,
+   and BDSIM's default ``bdsimmatrix`` integrators leave each particle's path
+   length through a bend out of that time. Through dispersion, ``z`` then keeps
+   its starting spread while MAD-X and elegant show the bunch lengthen, and
+   SIMBA warns (:class:`~simba.exceptions.BunchLengthWarning`). The
+   ``bdsimtwo`` and ``geant4`` sets get the time right; pick one in the
+   ``tracking`` block:
+
+   .. code-block:: yaml
+
+       tracking: {turns: 1000, integrator_set: bdsimtwo}
+
+   On a test ring all three sets agreed with MAD-X particle by particle,
+   ``bdsimtwo`` and ``geant4`` on the bunch length as well. LAURA writes a
+   quadrupole's ``k1`` negated for a negative beam in the ``bdsim*`` sets,
+   whose quadrupole sets the field for a positive particle, and as it is for
+   ``geant4``; every other strength follows the particle's charge in all sets.
 
 What a Ring Run Reports
 -----------------------
@@ -632,17 +707,16 @@ Beyond the usual beam and Twiss output:
     ``(0, y_max)``. ``dynamic_aperture_boundary()`` reduces it to one ``(x, y)``
     per ray: the last survivor before the first loss. A ray that loses nothing
     ends on the ellipse, as in elegant, so make the box larger than the aperture.
-    Bmad uses Tao's own angle search instead.
+    Where the lattice has no aperture, Xsuite, ImpactX and Bmad lose a particle
+    beyond 1 m.
 
 ``run_frequency_map()``
     ``(x, y, Qx, Qy, D)`` per surviving grid point, ``D`` being the two-window tune
     diffusion index. Uses NAFF where ``nafflib`` is installed.
 
-    Most codes track the grid for all the turns in one call. Bmad cannot — see the
-    note above — so simba writes the grid as an explicit Bmad particle file, tracks
-    one turn, and writes the resulting bunch back over the same file for the next.
-    The per-particle ``state`` column is written too, so a particle lost on turn 7
-    stays lost and the row order still maps each particle to its grid point.
+    Most codes track the grid for all the turns in one call. Bmad's goes through
+    ``long_term_tracking``, with the same programs, ramp and RF as the beam, and
+    is read back from its ASCII beam file each turn.
 
 ``track_reference_particle()``
     One particle's ``x``/``px``/``y``/``py`` on every turn — what a ring study
@@ -691,11 +765,11 @@ Both the beam and the Twiss objects now carry turn number.
 
         import simba.modules.beams as rbf
 
-        beam = rbf.beam()
+        beam = rbf.Beam()
         rbf.openpmd.read_openpmd_beam_file(beam, "M3.openpmd.hdf5")
         beam.turn     # 1000
 
-:attr:`~simba.modules.twiss.twiss.turn`
+:attr:`~simba.modules.twiss.Twiss.turn`
     A **column**, not a scalar, because the summary merges every line in the run and
     they need not share a turn count. ``0`` is its "nobody said".
 

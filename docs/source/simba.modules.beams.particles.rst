@@ -28,8 +28,8 @@ simba.modules.beams.particles.kde module
    :show-inheritance:
    :undoc-members:
 
-simba.modules.beams.particles.minimum\_volume\_ellipse module
--------------------------------------------------------------
+simba.modules.beams.particles.minimum_volume_ellipse module
+---------------------------------------------------------
 
 .. automodule:: simba.modules.beams.particles.minimum_volume_ellipse
    :members:

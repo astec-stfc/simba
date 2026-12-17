@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 import numpy as np
 
 try:
@@ -29,8 +30,6 @@ class Kde:
         kdebeam = kernel.resample(npart)
         return [(p * s) + m for p, m, s in zip(*[kdebeam, means, stds])]
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

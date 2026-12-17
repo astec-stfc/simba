@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 from munch import Munch
 import easygdf
 
@@ -17,8 +18,6 @@ class GdfEmit(Munch):
             return self[property]
         return None
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

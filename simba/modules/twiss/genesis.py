@@ -1,7 +1,7 @@
+from simba._compat import deprecated_kwargs
 import os
 import h5py
 import numpy as np
-from simba._compat import deprecated_kwargs
 from .. import constants
 
 def get_mean(data, is_array: bool):

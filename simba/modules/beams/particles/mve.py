@@ -1,4 +1,4 @@
-from simba._compat import DeprecatedMethodAliases
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 from simba.modules.beams.particles.minimum_volume_ellipse import (
     get_min_vol_ellipse,
 )
@@ -9,7 +9,6 @@ from scipy.spatial import ConvexHull
 from ...units import UnitValue
 
 class MVE(DeprecatedMethodAliases):
-
     _DEPRECATED_METHOD_ALIASES = {
         "CDF": "cdf",
         "FWHM": "fwhm",
@@ -178,3 +177,12 @@ class MVE(DeprecatedMethodAliases):
             ]
         )
         return self.sliceProperties["Normalized_mve_Vertical_Emittance"]
+
+
+__getattr__ = deprecated_aliases(
+    __name__,
+    globals(),
+    {
+        "getMinVolEllipse": "get_min_vol_ellipse",
+    },
+)

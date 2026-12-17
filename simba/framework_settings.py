@@ -1,6 +1,7 @@
 from simba._compat import DeprecatedMethodAliases
 import os
 import yaml
+from warnings import warn
 from munch import Munch, unmunchify
 
 _mapping_tag = yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG
@@ -19,21 +20,19 @@ yaml.add_constructor(_mapping_tag, dict_constructor)
 
 
 class FrameworkSettings(DeprecatedMethodAliases, Munch):
-
     _DEPRECATED_METHOD_ALIASES = {
         "loadSettings": "load_settings",
     }
 
-    isthistheissue = {"global", "generator", "files", "groups", "elements", "changes", "layout", "section", "element_list", "functional_definitions", "resolve_functional"}
+    isthistheissue = {"global", "generator", "files", "groups", "elements", "changes", "layout", "section", "element_list", "functional_definitions", "resolve_functional", "default_layout"}
 
     def __init__(self, filename=None, new=False):
         super().__init__()
         self.settings_filename = filename
         for k in self.isthistheissue:
             self[k] = {}
-        # resolve_functional is a boolean flag (present functional attributes as
-        # resolved numbers), not a mapping; default it to False.
         self["resolve_functional"] = False
+        self["default_layout"] = None
         if filename and os.path.exists(filename) and not new:
             self.load_settings(filename)
 
@@ -41,6 +40,10 @@ class FrameworkSettings(DeprecatedMethodAliases, Munch):
         self.settings_filename = filename
         with open(filename) as stream:
             settings = yaml.safe_load(stream)
+        unknown = sorted(set(settings) - self.isthistheissue - {"settingsFilename", "settings_filename"})
+        if unknown:
+            warn(f"{filename}: unknown top-level keys {unknown} are ignored; "
+                 f"the keys read are {sorted(self.isthistheissue)}")
         for k, v in settings.items():
             if k in self.isthistheissue:
                 self.update({k: v})

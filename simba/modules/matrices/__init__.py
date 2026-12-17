@@ -1,4 +1,4 @@
-from simba._compat import DeprecatedMethodAliases
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 import math
 import warnings
 import numpy as np
@@ -382,10 +382,9 @@ class Matrices(DeprecatedMethodAliases, munch.Munch):
 
     Load with ``mat.load(filename, reset=False, cumulative=True)``, where ``cumulative``
     says whether the file holds cumulative or element-by-element matrices. ``mat.R`` is
-    the list of loaded ``n x 6 x 6`` arrays; ``cumulative_r()`` and ``individual_r()``
+    the list of loaded ``n x 6 x 6`` arrays; ``cumulativeR()`` and ``individualR()``
     convert between the two forms.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "R": "r",
         "cumulativeR": "cumulative_r",
@@ -492,8 +491,6 @@ class Matrices(DeprecatedMethodAliases, munch.Munch):
                 individual.append(self.r[i])
         return individual
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

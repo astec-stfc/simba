@@ -71,6 +71,18 @@ def test_t_is_the_same_bunch_as_z(simple_generator):
     assert np.any(t > 0) and np.any(t < 0)
 
 
+@pytest.mark.parametrize("species", ["electron", "positron", "proton"])
+def test_a_generated_beam_has_nmacro_and_writes_to_every_format(simple_generator, tmp_path, species):
+    simple_generator.species = species
+    beam = simple_generator.generate()
+    n = len(beam.x)
+    # real particles per macroparticle
+    assert np.allclose(beam.particles.nmacro.val, 100e-12 / 1.602176634e-19 / n, rtol=1e-12)
+    beam.write_hdf5_beam_file(str(tmp_path / "b.hdf5"))
+    beam.write_gdf_beam_file(str(tmp_path / "b.gdf"))
+    beam.write_openpmd_beam_file(str(tmp_path / "b.openpmd.hdf5"))
+
+
 def test_load_defaults_dict(simple_generator):
     gen = simple_generator
     defaults = {"sigma_x": 2e-4, "sigma_y": 2e-4}
@@ -154,6 +166,7 @@ def test_gpt_generator_write(gpt_generator, tmp_path):
     with pytest.raises(NotImplementedError):
         gpt_generator.write()
 
+
 def test_opal_flattop_fwhm_is_the_plateau_length(tmp_path):
     """The rise and fall were added to the FWHM, so OPAL's pulse came out too long."""
     gen = OPALGenerator(
@@ -172,6 +185,7 @@ def test_opal_flattop_fwhm_is_the_plateau_length(tmp_path):
     assert "TPULSEFWHM = 3e-12," in written
     assert "TRISE = 2e-13," in written
 
+
 @pytest.mark.parametrize("species, sign", [("proton", 1), ("positrons", 1), ("electron", -1)])
 def test_species_sets_instance_mass_and_sign(species, sign):
     from simba.modules import constants
@@ -187,8 +201,42 @@ def test_sample_gaussian_cutoff_follows_offset():
     assert np.all(np.abs(z - 10.0) <= 3) and z.min() < 9
 
 
+def test_opal_flattop_fwhm_is_astra_lt():
+    """ASTRA's lt is already the FWHM; adding the rise edges again made OPAL's
+    LCLS pulse 1.4 times longer than ASTRA's."""
+    from simba.codes.generators import OPALGenerator
+    gen = OPALGenerator(distribution_type_z="p", plateau_bunch_length=4e-12, plateau_rise_time=1e-12)
+    assert "TPULSEFWHM = 4e-12," in gen._write_distribution()
+
+
 def test_gpt_gaussian_tlen_from_sigma_z():
     from simba.modules.constants import speed_of_light
     gen = GPTGenerator(distribution_type_z="g", sigma_z=3e-4, sigma_t=0.0)
     assert f"tlen = {1e12 * 3e-4 / speed_of_light}e-12" in gen.generate_longitudinal_distribution()
     gen.distribution_type_z = "f"
+
+@pytest.mark.parametrize("license", [None, ""])
+def test_gpt_generator_without_a_licence_raises(gpt_generator, license):
+    """gpt rejects its command line without a licence but exits 0, so nothing failed
+    until its output was read."""
+    gpt_generator.executables = {"gpt": ["gpt"]}
+    if license is not None:
+        gpt_generator.global_parameters["GPTLICENSE"] = license
+    with pytest.raises(RuntimeError, match="GPTLICENSE"):
+        gpt_generator.run()
+
+
+def test_gpt_licence_goes_in_the_environment_not_the_command(gpt_generator, monkeypatch):
+    """GPT reads GPTLICENSE from its environment; on the command line the licence
+    reaches ``ps`` and the ``.bat`` files."""
+    calls = []
+    monkeypatch.setattr(
+        "simba.codes.generators.gpt.subprocess.call",
+        lambda command, **kwargs: calls.append((command, kwargs["env"])),
+    )
+    gpt_generator.executables = {"gpt": ["gpt"]}
+    gpt_generator.global_parameters["GPTLICENSE"] = "not-a-real-licence"
+    gpt_generator.run()
+    command, env = calls[0]
+    assert not any("not-a-real-licence" in c for c in command)
+    assert env["GPTLICENSE"] == "not-a-real-licence"

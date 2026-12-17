@@ -1,4 +1,5 @@
 """Twiss parameters of a particle distribution."""
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 from pydantic import (
     BaseModel,
     computed_field,
@@ -9,8 +10,16 @@ from ...units import UnitValue
 from typing import Dict
 
 
-class Twiss(BaseModel):
+class Twiss(DeprecatedMethodAliases, BaseModel):
     """Twiss parameters of a particle distribution, from its second moments."""
+    _DEPRECATED_METHOD_ALIASES = {
+        "elegantData": "elegant_data",
+        "elegantTwiss": "elegant_twiss",
+        "read_GPT_twiss_files": "read_gpt_twiss_files",
+        "read_HDF5_twiss_file": "read_hdf5_twiss_file",
+        "save_HDF5_twiss_file": "save_hdf5_twiss_file",
+        "set_E0": "set_e0",
+    }
 
     model_config = ConfigDict(
         extra="allow",
@@ -64,37 +73,37 @@ class Twiss(BaseModel):
     @computed_field
     @property
     def normalized_horizontal_emittance(self) -> UnitValue:
-        """See :attr:`~simba.modules.beams.particles.emittance.emittance.normalized_horizontal_emittance`."""
+        """See :attr:`~simba.modules.beams.particles.emittance.Emittance.normalized_horizontal_emittance`."""
         return self.beam.emittance.normalized_horizontal_emittance
 
     @computed_field
     @property
     def normalized_vertical_emittance(self) -> UnitValue:
-        """See :attr:`~simba.modules.beams.particles.emittance.emittance.normalized_vertical_emittance`."""
+        """See :attr:`~simba.modules.beams.particles.emittance.Emittance.normalized_vertical_emittance`."""
         return self.beam.emittance.normalized_vertical_emittance
 
     @computed_field
     @property
     def horizontal_emittance(self) -> UnitValue:
-        """See :attr:`~simba.modules.beams.particles.emittance.emittance.horizontal_emittance`."""
+        """See :attr:`~simba.modules.beams.particles.emittance.Emittance.horizontal_emittance`."""
         return self.beam.emittance.horizontal_emittance
 
     @computed_field
     @property
     def vertical_emittance(self) -> UnitValue:
-        """See :attr:`~simba.modules.beams.particles.emittance.emittance.vertical_emittance`."""
+        """See :attr:`~simba.modules.beams.particles.emittance.Emittance.vertical_emittance`."""
         return self.beam.emittance.vertical_emittance
 
     @computed_field
     @property
     def horizontal_emittance_corrected(self) -> UnitValue:
-        """See :attr:`~simba.modules.beams.particles.emittance.emittance.horizontal_emittance_corrected`."""
+        """See :attr:`~simba.modules.beams.particles.emittance.Emittance.horizontal_emittance_corrected`."""
         return self.beam.emittance.horizontal_emittance_corrected
 
     @computed_field
     @property
     def vertical_emittance_corrected(self) -> UnitValue:
-        """See :attr:`~simba.modules.beams.particles.emittance.emittance.vertical_emittance_corrected`."""
+        """See :attr:`~simba.modules.beams.particles.emittance.Emittance.vertical_emittance_corrected`."""
         return self.beam.emittance.vertical_emittance_corrected
 
     @computed_field
@@ -279,8 +288,6 @@ class Twiss(BaseModel):
         etap1 = S46 / S66 if S66 else 0
         return eta1, etap1, np.mean(self.beam.t)
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

@@ -5,27 +5,30 @@ Classes:
     - :class:`~simba.framework.Framework`: load, modify and track through lattice settings.
     - :class:`~simba.framework.FrameworkDirectory`: load the Beam and Twiss files of a finished run.
 """
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases, deprecated_kwargs
 
-from simba._compat import DeprecatedMethodAliases, deprecated_kwargs
 import gc
+import glob
 import os
 import pickle
 import yaml
 import inspect
-from typing import Any, Dict, Literal
+from typing import Any, ClassVar, Dict, Literal
 from pprint import pprint
 import numpy as np
 from copy import deepcopy
+from functools import reduce
 from laura import LAURA
 from laura.models.element import PhysicalBaseElement
 from laura.models.element_list import flatten_occurrence, split_occurrence
-from laura.exporters.yaml_exporter import export_machine, export_elements
+from laura.exporters.yaml_exporter import export_machine_combined_file, export_elements
 
 from .modules import beams as rbf
 from .modules import twiss as rtf
 from .modules import wavefronts as rwf
 from .modules import constants
 from .codes import executables as exes
+from .codes.fetch_codes import FETCHED_SIMCODES
 from .codes.generators import (
     ASTRAGenerator,
     GPTGenerator,
@@ -41,10 +44,12 @@ from .framework_helper_functions import (
     compare_multiple_models,
     set_deep_attr,
     flatten_changes_dict,
+    is_computed_field,
 )
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     PrivateAttr,
 )
 from warnings import warn
@@ -137,6 +142,7 @@ disallowed_changes = [
     "field_definition",
     "wakefield_definition",
     "generator_keywords",
+    "allowedKeyWords",
     "allowed_key_words",
     "executables",
 ]
@@ -153,8 +159,8 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     :class:`~laura.models.element.Element` objects. Each lattice is tracked by its code in turn;
     output beams are converted to OpenPMD HDF5, and Twiss and beam summaries are written afterwards.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
+        "_addLists": "_add_lists",
         "add_Generator": "add_generator",
         "change_Lattice_Code": "change_lattice_code",
         "commandObjects": "command_objects",
@@ -170,17 +176,21 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         "groupObjects": "group_objects",
         "latticeObjects": "lattice_objects",
         "loadElementErrors": "load_element_errors",
+        "loadParametersFile": "load_parameters_file",
         "loadSettings": "load_settings",
+        "load_Elements_File": "load_elements_file",
         "modifyElement": "modify_element",
         "modifyElementType": "modify_element_type",
         "modifyElements": "modify_elements",
         "modifyLattice": "modify_lattice",
         "modifyLattices": "modify_lattices",
+        "offsetElements": "offset_elements",
         "original_elementObjects": "original_element_objects",
         "postProcess": "post_process",
         "pushRunSettings": "push_run_settings",
         "read_Lattice": "read_lattice",
         "runSetup": "run_setup",
+        "saveParametersFile": "save_parameters_file",
         "setElementScan": "set_element_scan",
         "setElementType": "set_element_type",
         "setMasterLatticeLocation": "set_master_lattice_location",
@@ -207,7 +217,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     """Location of the master lattice files; found automatically if the package is installed."""
 
     simcodes: str | None = None
-    """Location of the simulation codes; found automatically if the package is installed."""
+    """Location of the simulation codes; else ``$SIMCODES``, else found automatically if the package is installed."""
 
     overwrite: bool | None = None
     """Whether existing files are overwritten. #TODO deprecated?"""
@@ -228,7 +238,19 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     """Delete code output files after tracking."""
 
     conversion_workers: int = 1
-    """Processes for converting screen outputs to openPMD (elegant only, for now); 1 converts them one by one."""
+    """Forked processes for converting screen outputs to openPMD; 1 converts them one by one.
+    More than 1 is faster for many large beams, but forks a process that may hold native threads."""
+
+    end_beams_only: bool = False
+    """Write output beams only at the end of each line, not at its screens and markers.
+    Native output files are still written."""
+
+    _global_keys: ClassVar[Dict[str, str]] = {
+        "delete_output_files": "delete_tracking_files",
+        "conversion_workers": "conversion_workers",
+        "end_beams_only": "end_beams_only",
+    }
+    """Fields copied into :attr:`global_parameters`, kept in step when set later."""
 
     global_parameters: Dict = {}
     """Global parameters shared with all lattices and elements."""
@@ -255,7 +277,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     """Generator settings."""
 
     _original_elements: Dict | bytes = PrivateAttr(default_factory=dict)
-    """Backing store for :attr:`original_element_objects`; pickled until first read."""
+    """Backing store for :attr:`original_elementObjects`; pickled until first read."""
 
     progress: int | float = 0
     """Current progress of tracking."""
@@ -284,14 +306,20 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     username: str = ""
     """Username for remote execution."""
 
-    password: str = ""
+    password: str = Field("", repr=False)
     """Password for remote execution."""
 
     eager_mode: bool = False
     """Bypass lazy loading for LAURA."""
 
-    container_runtime: Literal["docker", "apptainer"] | None = None
-    """Container runtime for the codes; if None, executables are looked for locally."""
+    container_runtime: Literal["docker", "apptainer", "auto"] | None = None
+    """Container runtime for the codes; if None, executables are looked for locally; ``auto`` runs each code locally
+    if it is found and otherwise in the container (Docker, else Apptainer)."""
+
+    fetch_codes: bool = False
+    """With :attr:`container_runtime`, download ASTRA and CSRTrack from DESY into the SimCodes directory the first time a
+    run needs them and they are not there (the image cannot carry them). Setting it accepts DESY's terms for them:
+    free of charge for non-commercial and non-military use only, and not to be passed on to third parties."""
 
     executables: exes.Executables | None = None
     """Commands for running the simulation codes."""
@@ -300,6 +328,9 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     """Whether :attr:`executables` are ready."""
 
     def model_post_init(self, __context):
+        ignored = sorted(set(self.model_extra or {}) - {"layout", "section", "element_list"})
+        if ignored:
+            warn(f"Framework ignores unknown keywords {ignored}")
         gptlicense = os.environ.get("GPTLICENSE", "")
         astra_use_wsl = os.environ.get("WSL_ASTRA", 1)
         self.global_parameters = {
@@ -307,19 +338,26 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             "GPTLICENSE": gptlicense,
             "delete_tracking_files": self.delete_output_files,
             "conversion_workers": self.conversion_workers,
+            "end_beams_only": self.end_beams_only,
             "astra_use_wsl": astra_use_wsl,
             "master_lattice": self.master_lattice,
             "container_runtime": self.container_runtime,
+            "fetch_codes": self.fetch_codes,
+            "tangents": {},
+            "resume_tangents": {},
         }
-        if self.simcodes is None and self.container_runtime not in ["docker", "apptainer"] and self.verbose:
-            warn("Either `simcodes` location or `container_runtime` must be either 'docker' or 'apptainer' to set up executables;"
-                 "Cannot run simulations without either of these - please set one or the other")
         self.set_sub_directory(self.directory)
         self.set_master_lattice_location(self.master_lattice)
         self.set_sim_codes_location(self.simcodes)
+        if self.fetch_codes and self.global_parameters["simcodes_location"] is None:
+            self.set_sim_codes_location(FETCHED_SIMCODES)  # where the downloads go, as `simba-codes fetch` puts them
         self.setup_generator_defaults(self.generator_defaults)
 
         self.executables = self.prepare_executables(location=self.container_runtime)
+        if self.verbose and not any(route != "not found" for _, route, _ in self.executables.routes()):
+            warn("None of the external codes is found, in "
+                 "`simcodes`, $SIMCODES or on PATH, and `container_runtime` is not set; Python-based codes "
+                 "still work. `simba-codes check` shows where each code is looked for, and `simba-codes fetch` downloads ASTRA and CSRTrack.")
 
         # object encoding settings for simulations with multiple runs
         self.run_setup = RunSetup()
@@ -337,10 +375,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
     def setup_laura(self) -> None:
         """Set up the LAURA :attr:`machine`."""
-        try:
-            self.machine = LAURA(layout=self.layout, section=self.section, element_list=self.element_list, eager_mode=self.eager_mode)
-        except Exception:
-            self.machine = LAURA(layout=self.layout, section=self.section, element_list=self.element_list)
+        self.machine = LAURA(layout=self.layout, section=self.section, element_list=self.element_list, eager_mode=self.eager_mode)
 
     def prepare_executables(
             self,
@@ -376,19 +411,24 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             override_location=location,
             ncpu=ncpu,
         )
+        executables.define_bdsim_command(
+            override_location=location,
+            ncpu=ncpu,
+        )
+        executables.define_ptarmigan_command(override_location=location)
         executables.define_astra_generator_command(override_location=location)
         self.executables_ready = True
         return executables
 
     def clear(self) -> None:
-        """Clear :attr:`element_objects`, :attr:`lattice_objects`, :attr:`command_objects` and :attr:`group_objects`."""
+        """Clear :attr:`elementObjects`, :attr:`latticeObjects`, :attr:`commandObjects` and :attr:`groupObjects`."""
         self.element_objects = {}
         self.lattice_objects = {}
         self.command_objects = {}
         self.group_objects = {}
 
     def change_subdirectory(self, *args, **kwargs) -> None:
-        """Alias of :meth:`set_sub_directory`."""
+        """Alias of :meth:`setSubDirectory`."""
         self.set_sub_directory(*args, **kwargs)
 
     def set_sub_directory(self, direc: str) -> None:
@@ -410,6 +450,13 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         if self.overwrite is None:
             self.overwrite = True
         self.update_global_parameters()
+
+    def __setattr__(self, name, value):
+        name = self._renamed(name)
+        super().__setattr__(name, value)
+        if name in self._global_keys:
+            self.global_parameters[self._global_keys[name]] = getattr(self, name)
+            self.update_global_parameters()
 
     def update_global_parameters(self):
         for object_lists in [self.lattice_objects, self.group_objects]:
@@ -497,9 +544,9 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         """
         global SimCodesLocation
         self.global_parameters["simcodes_location"] = self._resolve_package_location(
-            simcodes,
+            simcodes if simcodes is not None else os.environ.get("SIMCODES") or None,
             SimCodesLocation,
-            ["../../SimCodes/SimCodes", "../SimCodes/SimCodes", "../SimCodes"],
+            ["../../SimCodes/SimCodes", "../SimCodes/SimCodes", "../SimCodes", FETCHED_SIMCODES],
             "SimCodes",
             "simcodes",
         )
@@ -552,7 +599,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     def _load_settings(
         self, filename: str | None, settings: FrameworkSettings | None
     ) -> None:
-        """Body of :meth:`load_settings`, run with GC off."""
+        """Body of :meth:`loadSettings`, run with GC off."""
         if isinstance(filename, str):
             self.settings_filename = filename
             self.settings = FrameworkSettings()
@@ -588,27 +635,25 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             else {}
         )
         if self.settings.layout:
-            try:
-                self.machine = LAURA(
-                    layout=self.settings["layout"],
-                    section=self.settings["section"],
-                    functional_definitions=self.settings["functional_definitions"],
-                    resolve_functional=self.settings["resolve_functional"],
-                    element_list=self.settings["element_list"],
-                    master_lattice=self.global_parameters["master_lattice"],
-                    exclude_keys=["controls", "electrical", "manufacturer", "reference"],
-                    eager_mode=self.eager_mode,
-                )
-            except Exception:
-                self.machine = LAURA(
-                    layout=self.settings["layout"],
-                    section=self.settings["section"],
-                    functional_definitions=self.settings["functional_definitions"],
-                    resolve_functional=self.settings["resolve_functional"],
-                    element_list=self.settings["element_list"],
-                    master_lattice=self.global_parameters["master_lattice"],
-                    exclude_keys=["controls", "electrical", "manufacturer", "reference"],
-                )
+            self.machine = LAURA(
+                layout=self.settings["layout"],
+                section=self.settings["section"],
+                functional_definitions=self.settings["functional_definitions"],
+                resolve_functional=self.settings["resolve_functional"],
+                element_list=self.settings["element_list"],
+                master_lattice=self.global_parameters["master_lattice"],
+                exclude_keys=["controls", "electrical", "manufacturer", "reference"],
+                eager_mode=self.eager_mode,
+            )
+
+            if self.settings.get("default_layout"):
+                path = self.settings["default_layout"]
+                if path not in self.machine.lattices:
+                    raise ValueError(
+                        f"default_layout {path!r} is not a layout in "
+                        f"{self.settings['layout']}; layouts are {list(self.machine.lattices)}"
+                    )
+                self.machine.default_path = path
 
             for k in list(self.machine.elements.keys()):
                 _ = self.machine.elements[k]
@@ -651,6 +696,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         filename: str | None = None,
         directory: str = ".",
         elements: dict | None = None,
+        lattice_files: dict | None = None,
     ) -> None:
         """
         Save lattice settings to a file.
@@ -663,12 +709,16 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             Output directory.
         elements: dict or None
             Replaces the ``elements`` entry of the saved settings.
+        lattice_files: dict or None
+            Replaces the ``layout``, ``section`` and ``element_list`` entries
+            it gives, as returned by :meth:`save_lattice`.
         """
         if filename is None:
             filename = "settings.def"
         settings = self.settings.copy()
         if elements is not None:
             settings["elements"] = elements
+        settings.update(lattice_files or {})
         settings = convert_numpy_types(settings)
         with open(os.path.join(directory, filename), "w") as yaml_file:
             yaml.default_flow_style = True
@@ -676,7 +726,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
     def read_lattice(self, name: str, lattice: dict) -> None:
         """
-        Create a ``<code>Lattice`` (see :class:`~simba.framework_objects.FrameworkLattice`) in :attr:`lattice_objects`.
+        Create a ``<code>Lattice`` (see :class:`~simba.framework_objects.FrameworkLattice`) in :attr:`latticeObjects`.
 
         Parameters
         ----------
@@ -685,6 +735,8 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         lattice: dict
             Settings for the lattice line.
         """
+        remote = lattice.get("remote")
+        password = remote.pop("password", None) if isinstance(remote, dict) else None
         if "code" not in lattice:
             raise KeyError(f"code must be provided for {lattice}")
         code = lattice["code"]
@@ -703,12 +755,14 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             global_parameters=self.global_parameters,
             machine=self.machine,
             global_settings=self.global_settings,
+            verbose=self.verbose,
         )
-        if "remote" in lattice:
+        if remote is not None:
             self.setup_remote_execution(
                 lattice=name,
                 code=code.lower(),
-                **lattice["remote"],
+                password=password,
+                **remote,
             )
 
     def detect_changes(
@@ -837,7 +891,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
                 pre, ext = os.path.splitext(os.path.basename(self.settings_filename))
                 filename = pre + "_changes.yaml"
             else:
-                raise ValueError("settings_filename not set; cannot determine changes filename")
+                raise ValueError("settingsFilename not set; cannot determine changes filename")
         with open(filename, "w") as yaml_file:
             yaml.default_flow_style = True
             yaml.dump(changedict, yaml_file, Dumper=NumpySafeDumper)
@@ -854,23 +908,40 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         Parameters
         ----------
         lattice: str or None
-            Lattice line to export; if None, the whole machine.
+            Lattice line to export; if None, the whole machine, written to
+            ``<directory>/<stem>/`` as ``summary.yaml`` plus ``_sections.yaml``,
+            ``_layouts.yaml`` and, if the machine has any,
+            ``_functional_definitions.yaml``.
         filename: str or None
             Its stem names the output, with ``_<lattice>_lattice`` appended for a line;
             defaults to the settings filename.
         directory: str
             Output directory.
+
+        Returns
+        -------
+        dict or None
+            For the whole machine, the absolute paths written, as the ``layout``,
+            ``section``, ``element_list`` and ``functional_definitions`` settings
+            that load it back.
         """
         if filename is None:
             if self.settings_filename is not None:
                 pre, ext = os.path.splitext(os.path.basename(self.settings_filename))
             else:
-                raise ValueError("settings_filename not set; cannot determine lattice filename")
+                raise ValueError("settingsFilename not set; cannot determine lattice filename")
         else:
             pre, ext = os.path.splitext(os.path.basename(filename))
         if lattice is None:
-            filename = pre
-            export_machine(os.path.join(directory, filename), self.machine)
+            path = os.path.abspath(os.path.join(directory, pre))
+            export_machine_combined_file(path, self.machine)
+            written = {
+                "layout": os.path.join(path, "_layouts.yaml"),
+                "section": os.path.join(path, "_sections.yaml"),
+                "element_list": os.path.join(path, "summary.yaml"),
+                "functional_definitions": os.path.join(path, "_functional_definitions.yaml"),
+            }
+            return {key: p for key, p in written.items() if os.path.isfile(p)}
         else:
             if self.lattice_objects[lattice].elements is None:
                 warn(f"No elements found in {lattice} to save")
@@ -928,16 +999,24 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         verbose: bool
             Print each change.
         """
+        unknown = [
+            e for e in changes
+            if e not in self.element_objects and e not in self.group_objects and e != "generator"
+        ]
+        if unknown:
+            raise ValueError(f"No element or group called {unknown}; nothing was changed")
         for e, d in list(changes.items()):
             if e in self.element_objects or e == "generator":
                 flat = flatten_changes_dict(d)
                 for param in flat:
+                    if is_computed_field(self.element_objects.get(e), param[0]):
+                        continue
                     try:
                         self.modify_element(e, param[0], param[1])
-                        if verbose:
-                            print("modifying ", e, "[", param[0], "]", " = ", param[1])
                     except AttributeError as ex:
-                        print(f"### ERROR modifying {e} [{param[0]}] = {param[1]}: {ex}")
+                        raise AttributeError(f"Cannot set {e} [{param[0]}] = {param[1]}: {ex}") from ex
+                    if verbose:
+                        print("modifying ", e, "[", param[0], "]", " = ", param[1])
             if e in self.group_objects:
                 for k, v in list(d.items()):
                     self.group_objects[e].change_parameter(k, v)
@@ -1003,7 +1082,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         Parameters
         ----------
         latticename: str
-            Line in :attr:`lattice_objects`, a list of them, or ``All``.
+            Line in :attr:`latticeObjects`, a list of them, or ``All``.
         code: str
             Simulation code.
         exclude: str or list or tuple, optional
@@ -1026,9 +1105,10 @@ class Framework(DeprecatedMethodAliases, BaseModel):
                 if current_lattice.remote_setup and not nowarn:
                     warn(f"Resetting lattice {latticename} to local tracking;"
                          f"call setup_remote_execution to run remotely")
-                self.lattice_objects[latticename] = framework_lattices.LATTICE_CLASSES[
-                    code.lower()
-                ](
+                current_lattice.file_block["code"] = code.lower()
+                if latticename in (self.settings.get("files") or {}):
+                    self.settings["files"][latticename]["code"] = code.lower()
+                self.lattice_objects[latticename] = framework_lattices.LATTICE_CLASSES[code.lower()](
                     name=current_lattice.objectname,
                     file_block=current_lattice.file_block,
                     element_objects=self.element_objects,
@@ -1039,6 +1119,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
                     global_parameters=self.global_parameters,
                     machine=self.machine,
                     global_settings=self.global_settings,
+                    verbose=self.verbose,
                 )
 
     def get_element(
@@ -1061,7 +1142,11 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         dict or Any or :class:`~laura.models.element.Element`
             The parameter, or the element (also if it lacks ``param``), or ``{}`` if there is no such element.
         """
-        if self.__getitem__(element) is not None:
+        try:
+            found = self.__getitem__(element) is not None
+        except KeyError:
+            found = False
+        if found:
             if param is not None:
                 param = param.lower()
                 try:
@@ -1179,7 +1264,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
         Parameters
         ----------
-        element_name: str
+        elementName: str
             Element name.
         parameter: list or str or dict
             Parameter(s); a dict maps parameters to values when ``value`` is None.
@@ -1206,7 +1291,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         elif element_name == "generator":
             setattr(self.generator, parameter, value)
         else:
-            warn("incorrect parameters passed to modify_element")
+            warn("incorrect parameters passed to modifyElement")
 
     @deprecated_kwargs(elementNames="element_names")
     def modify_elements(
@@ -1216,11 +1301,11 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         value: Any = None,
     ) -> None:
         """
-        Modify parameters on several elements; see :meth:`modify_element`.
+        Modify parameters on several elements; see :meth:`modifyElement`.
 
         Parameters
         ----------
-        element_names: str or list
+        elementNames: str or list
             Element name(s), or ``all``.
         parameter: list or str or dict
             Parameter(s) to modify.
@@ -1247,7 +1332,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
         Parameters
         ----------
-        element_type: str
+        elementType: str
             Hardware type.
         parameter: str
             Parameter to modify.
@@ -1270,7 +1355,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
         Parameters
         ----------
-        lattice_name: str
+        latticeName: str
             Lattice name.
         parameter: str or list or dict
             Parameter(s); a dict maps parameters to values when ``value`` is None.
@@ -1294,11 +1379,11 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         value: Any = None,
     ) -> None:
         """
-        Modify several lattice lines; see :meth:`modify_lattice`.
+        Modify several lattice lines; see :meth:`modifyLattice`.
 
         Parameters
         ----------
-        lattice_names: str or list
+        latticeNames: str or list
             Lattice name(s), or ``all``.
         parameter: str or list or dict
             Parameter(s) to modify.
@@ -1319,7 +1404,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         **kwargs,
     ) -> None:
         """
-        Set :attr:`generator` (and ``lattice_objects["generator"]``) from keyword arguments.
+        Set :attr:`generator` (and ``latticeObjects["generator"]``) from keyword arguments.
 
         Parameters
         ----------
@@ -1411,7 +1496,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             self.lattice_objects[lattice].set_prefix(prefix)
         else:
             warn(
-                f"{lattice} not found in lattice_objects; valid lattices are {list(self.lattice_objects.keys())}"
+                f"{lattice} not found in latticeObjects; valid lattices are {list(self.lattice_objects.keys())}"
             )
 
     def set_lattice_sample_interval(
@@ -1433,7 +1518,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             self.lattice_objects[lattice].sample_interval = interval
         else:
             warn(
-                f"{lattice} not found in lattice_objects; valid lattices are {list(self.lattice_objects.keys())}"
+                f"{lattice} not found in latticeObjects; valid lattices are {list(self.lattice_objects.keys())}"
             )
 
     def setup_remote_execution(
@@ -1455,7 +1540,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         lattice: str
             Lattice line, a list of them, or ``All``.
         code: str
-            Code to run; the line is switched to it with :meth:`change_lattice_code` if needed.
+            Code to run; the line is switched to it with :meth:`change_Lattice_Code` if needed.
         server: str
             Server name in ``hosts.yaml``.
         ncpu: int
@@ -1467,12 +1552,13 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         username: str | None, optional
             SSH username; defaults to :attr:`username`.
         password: str | None, optional
-            SSH password; defaults to :attr:`password`.
+            SSH password; defaults to :attr:`password`, else SSH keys or agent are used.
+            Pass it here or to the Framework rather than in the ``.def``.
 
         Raises
         ------
         ValueError
-            If ``server`` is unknown, ``code`` is not available on it, or there is no username or password.
+            If ``server`` is unknown, ``code`` is not available on it, or there is no username.
         """
         if server not in list(hosts.keys()):
             raise ValueError(f"Server '{server}' not found in defined hosts.")
@@ -1482,10 +1568,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             else:
                 raise ValueError("Username must be provided for remote execution.")
         if password is None:
-            if self.password != "":
-                password = self.password
-            else:
-                raise ValueError("Password must be provided for remote execution.")
+            password = self.password or None
         if lattice == "All":
             [self.setup_remote_execution(lo, code, server, ncpu, ngpu, exclude, username, password) for lo in self.lattice_objects]
         elif isinstance(lattice, (tuple, list)):
@@ -1520,17 +1603,17 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         else:
             try:
                 return getattr(self, key)
-            except Exception:
-                return None
+            except AttributeError:
+                raise KeyError(f"No element, line, group or attribute called {key!r}") from None
 
     @property
     def elements(self) -> list:
-        """Names of all elements in :attr:`element_objects`."""
+        """Names of all elements in :attr:`elementObjects`."""
         return list(self.element_objects.keys())
 
     @property
     def groups(self) -> list:
-        """Names of all groups in :attr:`group_objects`."""
+        """Names of all groups in :attr:`groupObjects`."""
         return list(self.group_objects.keys())
 
     @property
@@ -1560,12 +1643,13 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             return {
                 flatten_occurrence(name): s for name, s in layout.arc_lengths().items()
             }
-        except Exception:
+        except Exception as ex:
+            warn(f"LAURA could not give arc lengths ({ex!r}); each line is placed after the one before")
             return {}
 
     def get_s_values(self) -> list:
         """
-        S values of every line (:meth:`~simba.framework_objects.FrameworkLattice.get_s_values`) along the beam path.
+        S values of every line (:meth:`~simba.framework_objects.FrameworkLattice.getSValues`) along the beam path.
 
         Each line, which starts at zero itself, is offset by its start in :meth:`path_arc_lengths`,
         or by the previous line's end if the layout cannot place it.
@@ -1578,24 +1662,24 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         offsets = self.path_arc_lengths()
         s0 = 0
         all_s = []
-        for lo in self.lattice_objects.values():
-            try:
-                start = offsets.get(flatten_occurrence(lo.start), s0)
-                lattice_s = [a + start for a in lo.get_s_values()]
-                all_s = all_s + lattice_s
+        for name, lo in self.lattice_objects.items():
+            if name == "generator":
+                continue
+            start = offsets.get(flatten_occurrence(lo.start), s0)
+            lattice_s = [a + start for a in lo.get_s_values()]
+            all_s = all_s + lattice_s
+            if all_s:
                 s0 = all_s[-1]
-            except Exception:
-                pass
         return all_s
 
     def get_s_values_elements(self) -> list:
         """
-        (name, element, s) for every line; see :meth:`~simba.framework_objects.FrameworkLattice.get_s_names_elems`.
+        (name, element, s) for every line; see :meth:`~simba.framework_objects.FrameworkLattice.getSNamesElems`.
 
         Returns
         -------
         list
-            ``(name, element, s)`` tuples, offset as in :meth:`get_s_values`.
+            ``(name, element, s)`` tuples, offset as in :meth:`getSValues`.
         """
         offsets = self.path_arc_lengths()
         s0 = 0
@@ -1613,7 +1697,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
     def get_z_values_elements(self) -> list:
         """
-        (name, element, z) for every line; see :meth:`~simba.framework_objects.FrameworkLattice.get_z_names_elems`.
+        (name, element, z) for every line; see :meth:`~simba.framework_objects.FrameworkLattice.getZNamesElems`.
 
         Returns
         -------
@@ -1629,18 +1713,34 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         return sorted(all_z, key=lambda x: x[2][0])
 
     def _line_output_names(self, lattice_name: str) -> set:
-        """Element names ``lattice_name`` writes an output beam for: screens, markers, BPMs and its end."""
+        """Element names ``lattice_name`` writes an output beam for: those of its screens, markers
+        and BPMs it :meth:`~simba.framework_objects.FrameworkLattice.writes_output` for, and its end."""
         latt = self.lattice_objects.get(lattice_name)
         if latt is None:
             return set()
         names = {
             element.name
             for element in getattr(latt, "screens_and_markers_and_bpms", [])
+            if latt.writes_output(element.name)
         }
         end = getattr(latt, "end", None)
         if isinstance(end, str):
             names.add(end)
         return names
+
+    def _feeder_lines(self, lattice_name: str) -> list:
+        """The lines upstream of ``lattice_name``, nearest first: the one that writes its input beam, then that one's, and so on."""
+        chain, latt = [], self.lattice_objects[lattice_name]
+        while True:
+            feeder = next((
+                name for name in self.lines
+                if name != lattice_name and name not in chain
+                and latt.input_particle_definition in self._line_output_names(name)
+            ), None)
+            if feeder is None:
+                return chain
+            chain.append(feeder)
+            latt = self.lattice_objects[feeder]
 
     def _mark_colliding_outputs(self, files: list) -> None:
         """Tell each line which of its outputs another line also writes, as beam files are named by element alone.
@@ -1694,16 +1794,16 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         endfile: str or None
             Last lattice to track.
         preprocess: bool
-            Call :meth:`~simba.framework_objects.FrameworkLattice.pre_process` on each line.
+            Call :meth:`~simba.framework_objects.FrameworkLattice.preProcess` on each line.
         write: bool
             Write each lattice file.
         track: bool
             Track each lattice.
         postprocess: bool
-            Call :meth:`~simba.framework_objects.FrameworkLattice.post_process` on each line.
+            Call :meth:`~simba.framework_objects.FrameworkLattice.postProcess` on each line.
         save_summary: bool
             Save beam and Twiss summary files.
-        framework_direc: bool
+        frameworkDirec: bool
             Return a :class:`~simba.framework.FrameworkDirectory`.
         check_lattice: bool
             Call :meth:`check_lattice` first.
@@ -1711,15 +1811,16 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         Returns
         -------
         :class:`~simba.framework.FrameworkDirectory` or None
-            The run's directory if ``framework_direc``.
+            The run's directory if ``frameworkDirec``.
         """
         if check_lattice and not self.check_lattice():
             raise Exception("Lattice Error - check definitions")
         if not self.executables_ready:
             raise Exception("Executables not ready - check setup and paths")
-        # Lattice objects are rebuilt by change_lattice_code after the generator
+        # Lattice objects are rebuilt by change_Lattice_Code after the generator
         # is created, so hand it over here rather than only at construction.
         self._propagate_generator()
+        self.global_parameters["tangents"].clear()
         self.tracking = True
         self.progress = 0
         if files is None:
@@ -1735,6 +1836,21 @@ class Framework(DeprecatedMethodAliases, BaseModel):
             index = files.index(endfile)
             files = files[: index + 1]
         self._mark_colliding_outputs(files)
+        # the first line may pick its gradients up from its input beam's run; see load_input_beam.
+        # Updated in place: each lattice holds a shallow copy of global_parameters
+        parameters = (self.settings["global"].get("gradients") or {}).get("parameters") or []
+        self.global_parameters["resume_tangents"].clear()
+        if files[0] != "generator" and parameters:
+            self.global_parameters["resume_tangents"].update(
+                values={
+                    p: float(reduce(getattr, p.split(":")[1].split("."), self.element_objects[p.split(":")[0]]))
+                    for p in parameters if p.split(":")[0] in self.element_objects
+                },
+                upstream=[
+                    p for name in self._feeder_lines(files[0])
+                    for p in self.lattice_objects[name].gradient_parameters
+                ],
+            )
         if self.verbose:
             pbar = tqdm(total=len(files) * 4)
         percentage_step = 100 / len(files)
@@ -1774,6 +1890,9 @@ class Framework(DeprecatedMethodAliases, BaseModel):
                     pbar.set_description(
                         base_description + ": track        "
                     )  # noqa E701
+                # its beams are about to change, so its old gradients no longer describe them
+                for old in glob.glob(f'{self.global_parameters["master_subdir"]}/{lattice_name}_gradients.*.hdf5'):
+                    os.remove(old)
                 latt.run()
                 self.progress = base_percentage + 0.75 * percentage_step
             if self.verbose:
@@ -1786,6 +1905,9 @@ class Framework(DeprecatedMethodAliases, BaseModel):
                 latt.post_process()
                 self.progress = base_percentage + 1 * percentage_step
                 if lattice_name != "generator":
+                    # first: it reruns the line, rewriting the end-of-line file the other species are added to
+                    latt.finite_difference_tangents()
+                    latt.carry_other_species()
                     for name, elem in latt.element_objects.items():
                         if name in self.element_objects:
                             self.element_objects[name] = elem
@@ -1794,11 +1916,10 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         if self.verbose:
             pbar.set_description(base_description + ": Finished! ")
             pbar.close()
-        self.save_lattice(directory=self.subdirectory, filename="lattice.yaml")
         self.save_settings(
             directory=self.subdirectory,
             filename="settings.def",
-            elements={"filename": "lattice.yaml"},
+            lattice_files=self.save_lattice(directory=self.subdirectory, filename="lattice.yaml"),
         )
         if save_summary:
             self.save_summary_files()
@@ -1818,7 +1939,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         endfile: str | None = None,
     ) -> None:
         """
-        Post-process tracking files and convert them to HDF5; see :meth:`~simba.framework_objects.FrameworkLattice.post_process`.
+        Post-process tracking files and convert them to HDF5; see :meth:`~simba.framework_objects.FrameworkLattice.postProcess`.
 
         Parameters
         ----------
@@ -1868,9 +1989,9 @@ class Framework(DeprecatedMethodAliases, BaseModel):
                 self.subdirectory, os.path.join(self.subdirectory, "Beam_Summary.hdf5")
             )
 
-    def stamp_twiss_turns(self, t: "rtf.Twiss") -> None:
+    def stamp_twiss_turns(self, t: "rtf.twiss") -> None:
         """
-        Fill the ``turn`` column (:attr:`~simba.modules.twiss.twiss.turn`) of a loaded twiss object.
+        Fill the ``turn`` column (:attr:`~simba.modules.twiss.Twiss.turn`) of a loaded twiss object.
 
         Rows are matched to a line by ``lattice_name``, taken from the filename.
 
@@ -1896,14 +2017,14 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         )
 
     def push_run_settings(self) -> None:
-        """Push :attr:`run_setup` to each lattice."""
+        """Push :attr:`runSetup` to each lattice."""
         for lattice_object in self.lattice_objects.values():
             if isinstance(lattice_object, tuple(lattice_classes)):
                 lattice_object.update_run_settings(self.run_setup)
 
     def set_n_runs(self, nruns: int) -> None:
         """
-        Set the number of runs for all lattices; see :meth:`~simba.framework_objects.RunSetup.set_n_runs`.
+        Set the number of runs for all lattices; see :meth:`~simba.framework_objects.RunSetup.setNRuns`.
 
         Parameters
         ----------
@@ -1915,7 +2036,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
     def set_seed_value(self, seed: int) -> None:
         """
-        Set the random seed for all lattices; see :meth:`~simba.framework_objects.RunSetup.set_seed_value`.
+        Set the random seed for all lattices; see :meth:`~simba.framework_objects.RunSetup.setSeedValue`.
 
         Parameters
         ----------
@@ -1927,7 +2048,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
 
     def load_element_errors(self, file: str) -> None:
         """
-        Load an element errors file; see :meth:`~simba.framework_objects.RunSetup.load_element_errors`.
+        Load an element errors file; see :meth:`~simba.framework_objects.RunSetup.loadElementErrors`.
 
         Parameters
         ----------
@@ -1945,7 +2066,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         multiplicative: bool = False,
     ) -> None:
         """
-        Scan one element parameter; see :meth:`~simba.framework_objects.RunSetup.set_element_scan`.
+        Scan one element parameter; see :meth:`~simba.framework_objects.RunSetup.setElementScan`.
 
         Parameters
         ----------
@@ -1964,9 +2085,29 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         self.push_run_settings()
 
 
+def _find_master_lattice(settings_file: str) -> str | None:
+    """
+    Guess the master lattice a saved ``settings.def`` was written against.
+
+    Its ``element_list`` is relative to the master lattice, and its ``settingsFilename`` is the
+    original ``.def``; returns the nearest ancestor of that ``.def`` in which ``element_list`` exists.
+    """
+    with open(settings_file) as stream:
+        settings = yaml.safe_load(stream) or {}
+    original, element_list = settings.get("settingsFilename"), settings.get("element_list")
+    if not original or not isinstance(element_list, str) or os.path.isabs(element_list):
+        return None
+    path = os.path.dirname(os.path.abspath(original))
+    while not os.path.exists(os.path.join(path, element_list)):
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
+    return path
+
+
 class FrameworkDirectory(DeprecatedMethodAliases, BaseModel):
     """Load the Beam and Twiss files of a finished tracking run."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "getScreen": "get_screen",
         "getScreenNames": "get_screen_names",
@@ -1997,7 +2138,8 @@ class FrameworkDirectory(DeprecatedMethodAliases, BaseModel):
     """Particle rest mass; defaults to the beams' own, or the electron's."""
 
     framework: Framework | None = None
-    """The run's :class:`~simba.framework.Framework`; built from :attr:`settings` if not given."""
+    """The run's :class:`~simba.framework.Framework`; built from :attr:`settings` if not given,
+    with this loader's :attr:`verbose` and any keywords that are not this loader's own fields."""
 
     def __init__(
         self,
@@ -2012,8 +2154,16 @@ class FrameworkDirectory(DeprecatedMethodAliases, BaseModel):
             directory = (
                 "." if self.directory is None else os.path.abspath(self.directory)
             )
-            self.framework = Framework(**kwargs)
-            self.framework.load_settings(os.path.join(directory, self.settings))
+            settings_file = os.path.join(directory, self.settings)
+            if kwargs.get("master_lattice") is None:
+                kwargs["master_lattice"] = _find_master_lattice(settings_file)
+            # the loader's own options (settings filename, beams, ...) are not Framework's
+            own = type(self).model_fields.keys() - {"directory"}
+            self.framework = Framework(
+                verbose=self.verbose,
+                **{k: v for k, v in kwargs.items() if k not in own},
+            )
+            self.framework.load_settings(settings_file)
         else:
             if self.directory is None:
                 directory = os.path.abspath(self.framework.subdirectory)
@@ -2039,7 +2189,7 @@ class FrameworkDirectory(DeprecatedMethodAliases, BaseModel):
             self.twiss = rtf.Twiss(rest_mass=rest_mass)
         else:
             self.beams = None
-            self.twiss = rtf.Twiss()
+            self.twiss = rtf.Twiss(rest_mass=self.rest_mass)
         if self.wavefronts:
             self.wavefronts = rwf.load_directory(directory)
         if self.twiss:
@@ -2075,7 +2225,7 @@ class FrameworkDirectory(DeprecatedMethodAliases, BaseModel):
 
     def get_screen(self, screen: str) -> rbf.Beam | None:
         """
-        Get the beam at a screen; see :meth:`~simba.modules.beams.BeamGroup.get_screen`.
+        Get the beam at a screen; see :meth:`~simba.modules.beams.BeamGroup.getScreen`.
 
         Parameters
         ----------
@@ -2152,17 +2302,17 @@ class FrameworkDirectory(DeprecatedMethodAliases, BaseModel):
 def load_directory(
     directory: str = ".", twiss: bool = True, beams: bool = False, wavefronts: bool = False, **kwargs
 ) -> FrameworkDirectory:
-    """Load a SIMBA tracking run as a :class:`FrameworkDirectory`."""
+    """Load a SIMBA tracking run as a :class:`frameworkDirectory`."""
     return FrameworkDirectory(directory=directory, twiss=twiss, beams=beams, wavefronts=wavefronts, **kwargs)
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
         "frameworkDirectory": "FrameworkDirectory",
+        "frameworkGenerator": "FrameworkGenerator",
         "latticeClasses": "lattice_classes",
+        "runSetup": "RunSetup",
     },
 )

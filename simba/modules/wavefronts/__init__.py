@@ -3,11 +3,11 @@ Photon wavefronts from FELs or wigglers; work in progress.
 
 Wavefronts are openpmd-beamphysics ``Wavefront`` objects; only GENESIS 4 field files are supported.
 """
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 import os
 import glob
 from pydantic import BaseModel
 from typing import Dict
-from simba._compat import DeprecatedMethodAliases
 try:
     from beamphysics.wavefront.wavefront import Wavefront
 except ImportError:
@@ -16,7 +16,6 @@ except ImportError:
 
 class WavefrontGroup(DeprecatedMethodAliases, BaseModel):
     """A group of wavefronts, e.g. from :func:`~simba.modules.wavefronts.load_directory`."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "getWavefront": "get_wavefront",
         "getWavefronts": "get_wavefronts",
@@ -79,7 +78,7 @@ class WavefrontGroup(DeprecatedMethodAliases, BaseModel):
 
 def load_directory(directory=".", types={"Genesis": ".fld.h5"}, verbose=False) -> WavefrontGroup:
     """
-    Load every wavefront file in a directory into a new :class:`WavefrontGroup`.
+    Load every wavefront file in a directory into a new :class:`wavefrontGroup`.
 
     Parameters
     ----------
@@ -104,8 +103,6 @@ def load_directory(directory=".", types={"Genesis": ".fld.h5"}, verbose=False) -
         wg.add(wavefront_files)
     return wg
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

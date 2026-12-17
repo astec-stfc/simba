@@ -8,7 +8,8 @@ import pytest
 
 import simba.framework as fw
 import simba.modules.beams as rbf
-from helpers import fodo_machine, read_beam
+from helpers import fodo_machine, fodo_quads, read_beam
+from laura.models.element import RFCavity
 from simba.codes.generators import FrameworkGenerator
 from simba.codes.madx.madx import MadxLattice
 
@@ -35,8 +36,10 @@ def seed_beam(tmp_path_factory):
     return os.path.join(str(directory), "M1.openpmd.hdf5")
 
 
-def _build(tmp_path, tracking, seed_beam, cavity=False, closed=False):
-    machine, names, section = fodo_machine(tmp_path, cavity=cavity, closed=closed)
+def _build(tmp_path, tracking, seed_beam, cavity=False, closed=False, middle=None):
+    machine, names, section = fodo_machine(
+        tmp_path, cavity=cavity, closed=closed, middle=middle
+    )
     settings = fw.FrameworkSettings()
     settings.files = {
         "FODO": {
@@ -128,8 +131,19 @@ def test_the_turns_are_actually_different(tmp_path, seed_beam):
     assert not np.allclose(first, last)
 
 
+def _cavity_between_the_quads():
+    """A thin CAV1 at 2 m: a cavity at the end of a line has nothing after it
+    to split off, as MAD-X refuses a zero-length segment."""
+    focusing, defocusing = fodo_quads()
+    cavity = RFCavity(
+        name="CAV1", machine_area="FODO",
+        physical={"length": 0.0, "middle": {"x": 0.0, "y": 0.0, "z": 2.0}},
+    )
+    return [focusing, cavity, defocusing]
+
+
 def test_a_cavity_splits_a_line(tmp_path, seed_beam):
-    lattice = _lattice(tmp_path, {"turns": 1}, seed_beam, cavity=True)
+    lattice = _lattice(tmp_path, {"turns": 1}, seed_beam, middle=_cavity_between_the_quads())
     assert lattice.segment_at_cavities
     assert len(lattice.segments) == 2
 
@@ -197,7 +211,9 @@ def test_the_live_cavity_really_moves_the_centroid(tmp_path, seed_beam):
 
 def test_a_split_line_cannot(tmp_path, seed_beam):
     """A segment boundary hands back to Python, so the loop has to be there."""
-    lattice = _lattice(tmp_path, {"turns": TURNS}, seed_beam, cavity=True, closed=False)
+    lattice = _lattice(
+        tmp_path, {"turns": TURNS}, seed_beam, middle=_cavity_between_the_quads()
+    )
     assert len(lattice.segments) > 1
     assert not lattice.use_native_turns
 
@@ -295,3 +311,37 @@ def test_superperiods_agree_between_the_two_paths(tmp_path, seed_beam):
     assert np.allclose(
         np.array(native.x.val), np.array(looped.x.val), rtol=1e-9, atol=1e-12
     )
+
+
+def _generated_beam():
+    return FrameworkGenerator(
+        initial_momentum=5e6, sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
+        sigma_z=1e-3, sigma_pz=1e3, charge=100e-12,
+    ).generate()
+
+
+def test_the_model_twiss_starts_from_the_beams_twiss():
+    import warnings
+    from types import SimpleNamespace
+    beam = _generated_beam()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        init = MadxLattice.initial_twiss_conditions(SimpleNamespace(objectname="L"), beam)
+    assert init["betx"] == pytest.approx(float(beam.twiss.beta_x_corrected))
+
+
+@pytest.mark.parametrize("beam_kind", ["no beam", "pencil in x"])
+def test_the_model_twiss_says_when_the_beam_gives_none(beam_kind):
+    """It fell back to beta = 1 m without a word, and a beam with no spread in
+    x gave NaN, which went into MAD-X's model Twiss."""
+    from types import SimpleNamespace
+    from simba.modules.units import UnitValue
+    if beam_kind == "no beam":
+        beam = rbf.Beam()
+    else:
+        beam = _generated_beam()
+        beam.particles.x = UnitValue(np.zeros(len(beam.x)), "m")
+        beam.particles.px = UnitValue(np.zeros(len(beam.x)), "kg*m/s")
+    with pytest.warns(UserWarning, match="beta = 1 m"):
+        init = MadxLattice.initial_twiss_conditions(SimpleNamespace(objectname="L"), beam)
+    assert (init["betx"], init["alfx"], init["bety"], init["alfy"]) == (1.0, 0.0, 1.0, 0.0)

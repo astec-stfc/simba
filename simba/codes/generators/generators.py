@@ -1,12 +1,12 @@
 """
 Beam generators.
 
-Each code's ``<code>.yaml`` lists the :class:`FrameworkGenerator` attributes it
+Each code's ``<code>.yaml`` lists the :class:`frameworkGenerator` attributes it
 accepts, and ``aliases.yaml`` maps the generic names (with unit multipliers) to
 the code's own.
 """
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 
-from simba._compat import DeprecatedMethodAliases
 import os
 import numpy as np
 from pydantic import (
@@ -87,8 +87,22 @@ class FrameworkGenerator(DeprecatedMethodAliases, BaseModel):
 
     and chosen with ``generator: {default: laser_3ps_gaussian}`` in ``settings.def``
     or ``framework.generator.load_defaults("laser_3ps_gaussian")``.
-    """
 
+    The built-in generator (``code`` ``"simba"``, ``"framework"`` or
+    ``"generic"``, see :meth:`generate`) differs from the external codes:
+
+    - It has no seed argument; it draws from numpy's global random state, so
+      call ``numpy.random.seed`` first for a repeatable beam.
+    - Each Gaussian is cut at its ``gaussian_cutoff_*`` (default 3 sigma). At
+      3 sigma the rms comes out at 0.9866 ``sigma_*`` and the emittance at
+      0.9733 of ``sigma_x * sigma_px``.
+    - A flat-top ``distribution_type_z`` spans ``offset_z ± gaussian_cutoff_z *
+      sigma_z`` with cosine edges ``0.1 * sigma_z`` wide, so ``sigma_z`` is not
+      its rms (about 1.7 ``sigma_z`` at the default cutoff).
+    - The emittance fields are not used: the transverse beam is set by
+      ``sigma_x``/``sigma_px``, ``sigma_y``/``sigma_py`` and
+      ``covariance_xxp``/``covariance_yyp``.
+    """
     _DEPRECATED_METHOD_ALIASES = {
         "allowedKeyWords": "allowed_key_words",
         "postProcess": "post_process",
@@ -110,7 +124,7 @@ class FrameworkGenerator(DeprecatedMethodAliases, BaseModel):
     """Vertical beam sigma [m]"""
 
     sigma_z: float = 0.0
-    """Longitudinal beam size [m]"""
+    """Longitudinal beam size [m]; the rms only for a Gaussian profile."""
 
     sigma_px: float = 0.0
     """Horizontal beam momentum sigma [eV/c]"""
@@ -231,10 +245,10 @@ class FrameworkGenerator(DeprecatedMethodAliases, BaseModel):
     """Reference beam time [s]"""
 
     normalized_horizontal_emittance: float = 0e-6
-    """Normalised horizontal emittance [m-rad]"""
+    """Normalised horizontal emittance [m-rad]; not used by the built-in generator."""
 
     normalized_vertical_emittance: float = 0e-6
-    """Normalised vertical emittance [m-rad]"""
+    """Normalised vertical emittance [m-rad]; not used by the built-in generator."""
 
     image_filename: str = ""
     """Image file used to generate transverse beam distribution (GPT only)"""
@@ -351,7 +365,7 @@ class FrameworkGenerator(DeprecatedMethodAliases, BaseModel):
         super().model_post_init(__context)
 
     @model_validator(mode="after")
-    def validate_generator(self):  # noqa: N804 - mode="after" validators take self
+    def validate_generator(self):  # noqa: N804 -- mode='after' validators take the instance
         if self.cathode and self.code not in cathode_codes:
             raise ValueError(
                 f"cathode can only be used with {cathode_codes}, not {self.code}"
@@ -375,7 +389,7 @@ class FrameworkGenerator(DeprecatedMethodAliases, BaseModel):
         return v
 
     @model_validator(mode="after")
-    def apply_species_and_profile(self, info: ValidationInfo):  # noqa: N804 - mode="after"
+    def apply_species_and_profile(self, info: ValidationInfo):  # noqa: N804 -- mode='after' validators take the instance
         # write __dict__ directly: setattr would re-trigger validate_assignment
         if info.field_name in (None, "species"):
             self.__dict__["particle_mass"] = constants.m_p if self.species in ("proton", "hydrogen") else constants.m_e
@@ -457,6 +471,10 @@ class FrameworkGenerator(DeprecatedMethodAliases, BaseModel):
         return self.name
 
     def generate(self):
+        """
+        Sample a 6D beam with numpy's global random state; see the class
+        docstring for the cut-offs and the fields this ignores.
+        """
         if self.initial_momentum <= 0:
             raise ValueError("initial_momentum must be set to a non-zero value")
         q_over_c = UnitValue(
@@ -482,6 +500,9 @@ class FrameworkGenerator(DeprecatedMethodAliases, BaseModel):
         beam.particles.pz = UnitValue(pz, units="kg*m/s")
         beam.particles.status = UnitValue(np.full(len(x), 5), units="")
         beam.particles.set_total_charge(self.charge)
+        beam.particles.nmacro = UnitValue(
+            np.full(len(x), abs(self.charge) / constants.elementary_charge / len(x)), units=""
+        )
         beam.set_species(self.species)
         beam.particles.t = UnitValue(
             -z / (beam.particles.bz.val * constants.speed_of_light), units="s"
@@ -623,6 +644,7 @@ def sample_flat_top(offset, sigma, cutoff, edge_width, size):
 
     while True:
         samples = np.random.uniform(-total_width, total_width, size * 3)
+        # weight: flat center, cosine edges
         weight = np.ones_like(samples)
         mask_ramp = np.abs(samples) > (total_width - ramp)
         weight[mask_ramp] = 0.5 * (1 + np.cos(np.pi * (np.abs(samples[mask_ramp]) - (total_width - ramp)) / ramp))
@@ -631,12 +653,6 @@ def sample_flat_top(offset, sigma, cutoff, edge_width, size):
         if len(final) >= size:
             return final[:size]
 
-
-# ---------------------------------------------------------------------------
-# Backwards compatibility: names renamed for PEP 8. Served lazily with a
-# FutureWarning so downstream consumers keep working.
-# ---------------------------------------------------------------------------
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

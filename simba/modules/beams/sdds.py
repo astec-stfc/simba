@@ -1,13 +1,14 @@
+from simba._compat import deprecated_aliases, deprecated_kwargs
 import os
 import numpy as np
-from simba._compat import deprecated_kwargs
 from .. import constants
 from ..units import UnitValue
 from ..sdds_file import SDDSFile, SddsTypes
 
 
+@deprecated_kwargs(fileName="file_name")
 def count_sdds_pages(file_name, ascii=False) -> int:
-    """Number of pages in ``file_name``; for a watch point, the number of passes."""
+    """Number of pages in ``fileName``; for a watch point, the number of passes."""
     return SDDSFile(index=0, ascii=ascii).count_pages(file_name)
 
 
@@ -62,11 +63,11 @@ def read_sdds_beam_file(
     cpy = beamprops["yp"] * cpz
     self.set_momenta(cpx, cpy, cpz)
     if "Charge" in elegant_data and len(elegant_data["Charge"]) > 0:
-        self._beam.set_total_charge(elegant_data["Charge"][0])
-    elif charge is None:
+        charge = elegant_data["Charge"][0]
+    if charge is None:
         self._beam.set_total_charge(self._beam.total_charge)
     else:
-        self._beam.set_total_charge(charge)
+        self._beam.set_total_charge(-abs(charge))
     self._beam.nmacro = UnitValue(
         np.abs(self._beam.charge / self._beam.particle_charge)
     )
@@ -102,13 +103,17 @@ def write_sdds_file(self, filename: str = None, ascii=False, xyzoffset=[0, 0, 0]
     ]
     c_symbols = ["", "x'", "", "y'", "", ""]
     c_units = ["m", "", "m", "", "s", "m$be$nc"]
+    q = np.abs(np.asarray(self._beam.charge, dtype=float))
+    idx = slice(None)
+    if q.size > 1 and np.ptp(q) > 1e-6 * q.max():
+        idx = np.random.default_rng(0).choice(q.size, q.size, p=q / q.sum())
     c_columns = [
-        np.array(self.x) - float(xoffset),
-        self.xp,
-        np.array(self.y) - float(yoffset),
-        self.yp,
-        self.t,
-        self.cp / self.particle_rest_energy_eV,
+        (np.asarray(self.x, dtype=float) - float(xoffset))[idx],
+        np.asarray(self.xp, dtype=float)[idx],
+        (np.asarray(self.y, dtype=float) - float(yoffset))[idx],
+        np.asarray(self.yp, dtype=float)[idx],
+        np.asarray(self.t, dtype=float)[idx],
+        (np.asarray(self.cp, dtype=float) / self.particle_rest_energy_eV)[idx],
     ]
     x.add_columns(c_names, c_columns, c_types, c_units, c_symbols)
 
@@ -117,21 +122,21 @@ def write_sdds_file(self, filename: str = None, ascii=False, xyzoffset=[0, 0, 0]
     p_symbols = ["p$bcen$n", "", ""]
     p_units = ["m$be$nc", "C", ""]
     parameter_data = [
-        np.mean(self.beta_gamma),
+        np.mean(np.asarray(self.beta_gamma, dtype=float)[idx]),
         abs(self._beam.total_charge),
-        len(self.x),
+        len(c_columns[0]),
     ]
     x.add_parameters(p_names, parameter_data, p_types, p_units, p_symbols)
 
     x.write_file(filename)
 
 
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
+        "SDDS_Types": "SddsTypes",
+        "count_SDDS_pages": "count_sdds_pages",
         "read_SDDS_beam_file": "read_sdds_beam_file",
         "write_SDDS_file": "write_sdds_file",
     },

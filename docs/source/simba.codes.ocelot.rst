@@ -4,18 +4,18 @@ simba.codes.ocelot package
 Submodules
 ----------
 
-simba.codes.ocelot.mbi module
------------------------------
-
-.. automodule:: simba.codes.ocelot.mbi
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 simba.codes.ocelot.ocelot module
 --------------------------------
 
 .. automodule:: simba.codes.ocelot.ocelot
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+simba.codes.ocelot.mbi module
+-----------------------------
+
+.. automodule:: simba.codes.ocelot.mbi
    :members:
    :show-inheritance:
    :undoc-members:

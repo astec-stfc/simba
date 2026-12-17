@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 from simba.framework_objects import (
     Chicane,
     SChicane,
@@ -11,6 +12,7 @@ GROUP_CLASSES = {
     "r56_group": R56Group,
     "element_group": ElementGroup,
 }
+"""Group class of each ``type`` a settings file's group gives."""
 
 disallowed_keywords = [
     "allowedkeywords",
@@ -20,3 +22,15 @@ disallowed_keywords = [
     "objectname",
     "beam",
 ]
+
+
+__getattr__ = deprecated_aliases(
+    __name__,
+    globals(),
+    {
+        "chicane": "Chicane",
+        "element_group": "ElementGroup",
+        "r56_group": "R56Group",
+        "s_chicane": "SChicane",
+    },
+)

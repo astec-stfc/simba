@@ -4,21 +4,22 @@ SIMBA GPT module: writes GPT input files, runs GPT and converts its output.
 The GPT header commands (``GptSetFile``, ``GptTout``, ...) live in
 :mod:`laura.translator.converters.codes.gpt`.
 """
+from simba._compat import deprecated_aliases
 
 import os
 import re
-import subprocess
 import numpy as np
 from warnings import warn
 from laura.models.diagnostic import DiagnosticElement
 
 from ...framework_objects import FrameworkLattice
-from ...framework_helper_functions import save_file
+from ...framework_helper_functions import save_file, gpt_environment
+from ..executables import CONTAINER_RUNTIMES
 from ...modules import beams as rbf
-from ...modules.constants import speed_of_light
+from ...modules.constants import elementary_charge, electron_mass, speed_of_light
 from ...modules.units import UnitValue
 from ...modules.gdf_beam import GdfBeam
-from typing import Dict, Literal, Any
+from typing import ClassVar, Dict, Any
 from laura.translator.converters.codes.gpt import (
     GptSetFile,
     GptAccuracy,
@@ -31,12 +32,25 @@ from laura.translator.converters.codes.gpt import (
 gpt_defaults = {}
 
 
+def _without_spaces(path: str) -> str:
+    """``mr`` passes gpt's path to cmd unquoted, which stops at "Program Files": on Windows use the 8.3 name."""
+    if os.name != "nt" or " " not in path:
+        return path
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(260)
+    return buffer.value if ctypes.windll.kernel32.GetShortPathNameW(path, buffer, 260) else path
+
+
+GPT_V_MIN_MARGIN = 0.99
+"""Factor on the slowest particle's speed that closes an aperture's ``dtmaxt`` window: about 1%
+of the travel time to the aperture as slack (0.3 ns at 10 m)."""
+
+
 class GptLattice(FrameworkLattice):
     """A :class:`~simba.framework_objects.FrameworkLattice` written as a GPT input file."""
-
-    # Legacy names, served with a FutureWarning by the mixin, which
-    # also warns if a subclass overrides one under its old name.
     _DEPRECATED_METHOD_ALIASES = {
+        "Brho": "brho",
         "endScreenObject": "end_screen_object",
         "override_meanBz": "override_mean_bz",
         "postProcess": "post_process",
@@ -46,6 +60,11 @@ class GptLattice(FrameworkLattice):
 
     code: str = "gpt"
     """String indicating the lattice object type"""
+
+    supports_csr: ClassVar[bool] = True
+
+    tracks_multiple_species: ClassVar[bool] = True
+    """GPT takes each particle's charge and mass from the ``q`` and ``m`` columns of its GDF input."""
 
     allow_negative_drifts: bool = True
     """Flag to indicate whether negative drifts are allowed"""
@@ -103,41 +122,6 @@ class GptLattice(FrameworkLattice):
             filename='"' + self.objectname + '_floor.gdf"'
         )
 
-    @property
-    def space_charge_mode(self) -> str | None:
-        """
-        Space charge mode from :attr:`file_block`, else :attr:`global_settings`.
-
-        Returns
-        -------
-        str | None
-        """
-        if (
-            "charge" in self.file_block
-            and "space_charge_mode" in self.file_block["charge"]
-        ):
-            return self.file_block["charge"]["space_charge_mode"]
-        elif (
-            "charge" in self.global_settings
-            and "space_charge_mode" in self.global_settings["charge"]
-        ):
-            return self.global_settings["charge"]["space_charge_mode"]
-        else:
-            return None
-
-    @space_charge_mode.setter
-    def space_charge_mode(self, mode: Literal["2d", "3d", "2D", "3D"]) -> None:
-        """
-        Set the space charge mode in :attr:`file_block`.
-
-        Parameters
-        ----------
-        mode: Literal["2d", "3d", "2D", "3D"]
-        """
-        if "charge" not in self.file_block:
-            self.file_block["charge"] = {}
-        self.file_block["charge"]["space_charge_mode"] = mode
-
     def write_elements(self) -> str:
         """
         Build the :attr:`headers` and render the section as GPT input.
@@ -148,33 +132,74 @@ class GptLattice(FrameworkLattice):
             GPT input file text
         """
         self.headers["accuracy"] = GptAccuracy(accuracy=self.accuracy)
-        if "charge" not in self.file_block:
-            self.file_block["charge"] = {}
-        if "charge" not in self.global_settings:
-            self.global_settings["charge"] = {}
-        space_charge_dict = self.file_block["charge"] | self.global_settings["charge"]
+        space_charge_dict = (self.global_settings.get("charge") or {}) | (self.file_block.get("charge") or {})
+        space_charge_dict["space_charge_mode"] = self.space_charge_mode or "False"
         space_charge = self.global_parameters | space_charge_dict
         self.headers["spacecharge"] = GptSpaceCharge(**space_charge)
-        if self.particle_definition == "laser" and self.space_charge_mode is not None:
+        if self.particle_definition == "laser" and self.space_charge_mode:
             self.headers["spacecharge"].npart = len(self.global_parameters["beam"].x)
         if (
             self.csr_enable
             and len(self.dipoles) > 0
             and max([abs(d.magnetic.KnL(0)) for d in self.dipoles]) > 0
         ):
-            self.headers["csr1d"] = GptCsr1D()
+            if self.particle_definition == "laser":
+                # csr1d cannot handle a bunch that is still being emitted from the cathode
+                warn(f"{self.objectname}: GPT starts at the cathode, so csr1d (CSR) is left out")
+            else:
+                self.headers["csr1d"] = GptCsr1D()
         self.headers["setfile"].particle_definition = self.particle_definition
-        self.section.gpt_headers = self.headers
         self.check_pass_rigidity(self.global_parameters["beam"].brho)
-        return self.section.to_gpt(
-            startz=self.start_object.physical.start.z,
-            endz=self.end_object.physical.end.z,
+        section = self.deck_section
+        section.gpt_headers = self.headers
+        text = section.to_gpt(
+            startz=self.local_z(self.start_object.physical.start),
+            endz=self.local_z(self.end_object.physical.end),
             Brho=self.global_parameters["beam"].brho,
-            dtmin=self.dtmin
+            dtmin=self.dtmin,
+            aperture_dtmax=True,
+        )
+        self.section.gpt_screen_positions = section.gpt_screen_positions
+        return self._bunch_timing() + text if "bunch_t_head" in text else text
+
+    def _bunch_timing(self) -> str:
+        """
+        The GPT variables timing LAURA's ``dtmaxt`` windows around each aperture, which
+        hold the time step down while the bunch passes so that GPT does not step over it.
+
+        ``s`` of a particle is that of the start element plus its z from there. Without
+        ``t`` in the beam file every particle starts at t = 0, so the window stays open
+        to the end. ``bunch_v_min`` is :data:`GPT_V_MIN_MARGIN` of the slowest particle's
+        speed.
+
+        Returns
+        -------
+        str
+            ``bunch_t_head``, ``bunch_t_tail`` and ``bunch_v_min`` as GPT assignments
+        """
+        beam = self.global_parameters["beam"]
+        start = self.start_object.physical
+        z_ref = self.local_z(start.middle)
+        s_ref = z_ref if start.s is None else start.s + {
+            "start": 0.5, "middle": 0.0, "end": -0.5
+        }[start.s_point] * start.length
+        v_min = max(float(np.min(np.asarray(beam.bz))), 1e-6) * speed_of_light * GPT_V_MIN_MARGIN
+        if self.particle_definition == "laser":
+            t = np.asarray(beam.t)
+            s_head = s_tail = s_ref - z_ref  # emitted at z = 0
+            t_head, t_tail = float(np.min(t)), float(np.max(t))
+        else:
+            s = s_ref + np.asarray(beam.z) - z_ref
+            s_head, s_tail = float(np.max(s)), float(np.min(s))
+            t_head = t_tail = 0.0
+        return (
+            f"bunch_t_head = {t_head - s_head / speed_of_light};\n"
+            f"bunch_t_tail = {t_tail - s_tail / v_min};\n"
+            f"bunch_v_min = {v_min};\n"
         )
 
     def write(self) -> None:
-        """Write :meth:`write_elements` to ``<master_subdir>/<objectname>.in``."""
+        """Write :meth:`writeElements` to ``<master_subdir>/<objectname>.in``."""
         code_file = (
             self.global_parameters["master_subdir"] + "/" + self.objectname + ".in"
         )
@@ -198,7 +223,7 @@ class GptLattice(FrameworkLattice):
             e.g. ``phi119357``
         """
         element = self.element_objects[name]
-        zpos = float(element.physical.start.z)
+        zpos = self.local_z(element.physical.start)
         pattern = re.compile(
             r'map1D_TM\(\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*([-\d.eE+]+)\s*,'
             r'[^)]*?,\s*(phi\w+)\s*,'
@@ -267,8 +292,8 @@ class GptLattice(FrameworkLattice):
             rf'\1\nsetreduce("beam",{self.crest_scan_particles});',
             scan_text, count=1, flags=re.MULTILINE,
         )
-        z_eval = float(self.element_objects[name].physical.end.z)
-        z_start = float(self.start_object.physical.start.z)
+        z_eval = self.local_z(self.element_objects[name].physical.end)
+        z_start = self.local_z(self.start_object.physical.start)
         scan_text += (
             f'\nscreen("wcs","I",{z_eval});\n'
             f'zminmax("wcs","I",{z_start - 0.01},{z_eval + 1e-3});\n'
@@ -277,32 +302,40 @@ class GptLattice(FrameworkLattice):
         def scan(lo, hi, dx):
             save_file(base + "_crest.in", scan_text)
             save_file(base + "_crest.mr", f"crestscan {lo} {hi} {dx}\n")
-            gpt = self.executables[self.code]
-            mr = [gpt[0].replace("gpt", "mr")]
-            gdfa = [gpt[0].replace("gpt", "gdfa")]
-            env = os.environ.copy()
-            env["OMP_WAIT_POLICY"] = "PASSIVE"
-            subprocess.call(
-                mr + ["-o", self.objectname + "_crest_out.gdf",
-                      self.objectname + "_crest.mr"]
-                + gpt + [self.objectname + "_crest.in",
-                         "GPTLICENSE=" + str(self.global_parameters["GPTLICENSE"])],
-                cwd=subdir, env=env,
+            gpt, mr, gdfa = self.gpt_inner(), self.gpt_tool("mr"), self.gpt_tool("gdfa")
+            env = gpt_environment(self.global_parameters)
+            workdir = os.path.abspath(subdir)
+            self.run_command(
+                self.executables.build_command(
+                    mr + ["-o", self.objectname + "_crest_out.gdf", self.objectname + "_crest.mr"]
+                    + gpt + [self.objectname + "_crest.in"],
+                    workdir,
+                ),
+                base + "_crest.log", cwd=subdir, env=env,
             )
-            subprocess.call(
-                gdfa + ["-o", self.objectname + "_crest_avg.gdf",
-                        self.objectname + "_crest_out.gdf",
-                        "crestscan", "avgG", "numpar"],
-                cwd=subdir, env=env,
+            self.run_command(
+                self.executables.build_command(
+                    gdfa + ["-o", self.objectname + "_crest_avg.gdf", self.objectname + "_crest_out.gdf",
+                            "crestscan", "avgG", "numpar"],
+                    workdir,
+                ),
+                base + "_crest_gdfa.log", cwd=subdir, env=env,
             )
             return self._read_crest_scan(base + "_crest_avg.gdf", z_eval)
 
+        rest_energy = electron_mass * speed_of_light**2 / elementary_charge
+        gamma_max = float(self.global_parameters["beam"].beam.centroids.mean_gamma.val) + sum(
+            abs(float(getattr(c, "field_amplitude", 0.0) or 0.0)) * float(c.physical.length)
+            for c in self.cavities  # this line's only: elementObjects holds the whole machine
+            if z_start - 1e-6 <= self.local_z(c.physical.start) < z_eval
+        ) / rest_energy
+
         phases, energies = scan(phase_range[0], phase_range[1], step)
-        peak = phases[int(np.argmax(energies))]
+        peak = self._crest_peak(phases, energies, gamma_max)
         if refine:
             fine_p, fine_e = scan(peak - step, peak + step, step / 10.0)
-            if len(fine_e):
-                peak = fine_p[int(np.argmax(fine_e))]
+            if (fine_e <= gamma_max).any():
+                peak = self._crest_peak(fine_p, fine_e, gamma_max)
 
         element = self.element_objects[name]
         crest = (float(peak) - 90.0) % 360.0
@@ -342,14 +375,14 @@ class GptLattice(FrameworkLattice):
             z0 = float(self.start_object.physical.start.z)
             z1 = float(self.end_object.physical.end.z)
             names = []
-            for n, e in self.element_objects.items():
+            for e in self.cavities:
                 if getattr(e, "crest", None) is None:
                     continue
                 if not float(getattr(e, "field_amplitude", 0.0) or 0.0):
                     continue
                 z = float(e.physical.start.z)
                 if z0 - 1e-6 <= z <= z1 + 1e-6:
-                    names.append(n)
+                    names.append(e.name)
         ordered = sorted(names, key=lambda n: float(self.element_objects[n].physical.start.z))
         crests = {}
         for name in ordered:
@@ -357,6 +390,14 @@ class GptLattice(FrameworkLattice):
                 name, phase_range=phase_range, step=step, refine=refine
             )
         return crests
+
+    @staticmethod
+    def _crest_peak(phases: np.ndarray, energies: np.ndarray, gamma_max: float) -> float:
+        """Phase of the highest ``avgG`` that is physically reachable (at most ``gamma_max``)."""
+        possible = energies <= gamma_max
+        if not possible.any():
+            raise ValueError(f"every crest-scan point is above the reachable gamma {gamma_max:.4g}")
+        return float(phases[possible][np.argmax(energies[possible])])
 
     @staticmethod
     def _read_crest_scan(filename: str, z_eval: float | None = None) -> tuple:
@@ -398,6 +439,32 @@ class GptLattice(FrameworkLattice):
                 ph, en = ph[keep], en[keep]
         return ph, en
 
+    def _gpt_split(self) -> tuple[list, int, int]:
+        """GPT's command, where gpt is in it, and where gpt's own arguments start less one: after the image, if
+        the command runs gpt in a docker container, else after gpt."""
+        cmd = self.executables[self.code]
+        i = next((k for k, c in enumerate(cmd) if isinstance(c, str)
+                  and os.path.basename(c).removesuffix(".exe") == "gpt"), 0)
+        image = getattr(self.executables, "settings", {}).get("docker", {}).get("image")
+        j = cmd.index(image) if cmd[0] == "docker" and image in cmd else i
+        return cmd, i, j
+
+    def gpt_tool(self, name: str) -> list:
+        """
+        The command for GPT's companion program ``name`` (``gdfa``, ``mr``), next to gpt and run as gpt is: natively,
+        or in the container (where the user's GPT is mounted), without gpt's own arguments.
+        """
+        cmd, i, j = self._gpt_split()
+        program = cmd[i]
+        base = os.path.basename(program)
+        return cmd[:i] + [program[: len(program) - len(base)] + base.replace("gpt", name)] + cmd[i + 1: j + 1]
+
+    def gpt_inner(self) -> list:
+        """gpt and its arguments, as a companion program run by :meth:`gpt_tool` sees them (``mr`` runs gpt)."""
+        cmd, i, j = self._gpt_split()
+        program = cmd[i] if cmd[0] in CONTAINER_RUNTIMES else _without_spaces(cmd[i])
+        return [program, *cmd[j + 1:]]
+
     def pre_process(self) -> None:
         """Convert the input beam to GDF via :meth:`hdf5_to_gdf`."""
         super().pre_process()
@@ -410,24 +477,28 @@ class GptLattice(FrameworkLattice):
         Run GPT, then ``gdfa`` for the averaged beam properties (``_emit.gdf``, ``_emitt.gdf``, ``traj.gdf``).
 
         Needs ``GPTLICENSE`` in :attr:`global_parameters`.
+
+        With :attr:`~auto_phase`, the cavities are phased first and the input file
+        rewritten with their crests.
         """
+        if not self.global_parameters["GPTLICENSE"]:
+            raise RuntimeError("GPT needs a licence: set the GPTLICENSE environment variable")
         if self.auto_phase and self.autophase():
             self.write()
         main_command = (
             self.executables[self.code]
             + ["-o", self.objectname + "_out.gdf"]
-            + ["GPTLICENSE=" + self.global_parameters["GPTLICENSE"]]
             + [self.objectname + ".in"]
         )
-        my_env = os.environ.copy()
-        my_env["LD_LIBRARY_PATH"] = (
-            my_env["LD_LIBRARY_PATH"] + ":/opt/GPT3.3.6/lib/"
-            if "LD_LIBRARY_PATH" in my_env
-            else "/opt/GPT3.3.6/lib/"
+        my_env = gpt_environment(self.global_parameters)
+        # GPT installs as <root>/bin/gpt with its shared libraries in <root>/lib
+        cmd, i, _ = self._gpt_split()  # gpt itself, not a container runtime in front of it
+        gpt_lib = os.path.join(os.path.dirname(os.path.dirname(cmd[i])), "lib")
+        my_env["LD_LIBRARY_PATH"] = os.pathsep.join(
+            filter(None, [my_env.get("LD_LIBRARY_PATH"), gpt_lib])
         )
-        my_env["OMP_WAIT_POLICY"] = "PASSIVE"
         post_command = (
-            [self.executables[self.code][0].replace("gpt", "gdfa")]
+            self.gpt_tool("gdfa")
             + ["-o", self.objectname + "_emit.gdf"]
             + [self.objectname + "_out.gdf"]
             + [
@@ -461,7 +532,7 @@ class GptLattice(FrameworkLattice):
             ]
         )
         post_command_t = (
-            [self.executables[self.code][0].replace("gpt", "gdfa")]
+            self.gpt_tool("gdfa")
             + ["-o", self.objectname + "_emitt.gdf"]
             + [self.objectname + "_out.gdf"]
             + [
@@ -499,7 +570,7 @@ class GptLattice(FrameworkLattice):
             ]
         )
         post_command_traj = (
-            [self.executables[self.code][0].replace("gpt", "gdfa")]
+            self.gpt_tool("gdfa")
             + ["-o", self.objectname + "traj.gdf"]
             + [self.objectname + "_out.gdf"]
             + ["time", "Q", "avgx", "avgy", "avgz"]
@@ -521,56 +592,35 @@ class GptLattice(FrameworkLattice):
                     output += c + " "
                 output += "\n"
                 batfile.write(output)
-        with open(
-            os.path.abspath(
-                self.global_parameters["master_subdir"] + "/" + self.objectname + ".log"
-            ),
-            "w",
-        ) as f:
-            subprocess.call(
-                main_command,
-                stdout=f,
-                cwd=self.global_parameters["master_subdir"],
-                env=my_env,
-            )
-            subprocess.call(
-                post_command, stdout=f, cwd=self.global_parameters["master_subdir"]
-            )
-            subprocess.call(
-                post_command_t, stdout=f, cwd=self.global_parameters["master_subdir"]
-            )
-            subprocess.call(
-                post_command_traj, stdout=f, cwd=self.global_parameters["master_subdir"]
-            )
+        subdir = self.global_parameters["master_subdir"]
+        log = os.path.abspath(f"{subdir}/{self.objectname}")
+        workdir = os.path.abspath(subdir)
+        self.run_command(self.executables.build_command(main_command, workdir), log + ".log", cwd=subdir, env=my_env)
+        for command in (post_command, post_command_t, post_command_traj):
+            self.run_command(self.executables.build_command(command, workdir), log + "_gdfa.log", cwd=subdir)
 
     def post_process(self) -> None:
         """Write the beam at each screen and the end from the GPT output, via :meth:`gdf_to_hdf5`."""
         super().post_process()
         cathode = self.particle_definition == "laser"
-        svals = np.array(self.get_s_values(at_entrance=False)) + self.entrance_s
-        zvals = [a[-1] for a in self.get_z_values()]
+        svals = self.get_s_values(as_dict=True)
         gdfbeam = rbf.gdf.read_gdf_beam_file_object(
             f'{self.global_parameters["master_subdir"]}/{self.objectname}_out.gdf'
         )
-        for e in self.screens_and_markers_and_bpms:
-            if e.name != self.start:
-                sval = np.interp(e.physical.middle.z, zvals, svals)
-                self.gdf_to_hdf5(
-                    gptbeamfilename=self.objectname + "_out.gdf",
-                    screen=e,
-                    cathode=cathode,
-                    gdf=gdfbeam,
-                    t0=self.headers["setfile"].time,
-                    sval=sval,
-                )
-        sval = np.interp(self.end_object.physical.middle.z, zvals, svals)
-        self.gdf_to_hdf5(
-            gptbeamfilename=self.objectname + "_out.gdf",
-            screen=self.end_object,
-            cathode=cathode,
-            gdf=gdfbeam,
-            t0=self.headers["setfile"].time,
-            sval=sval,
+        outputs = [
+            (e, svals[e.name]) for e in self.screens_and_markers_and_bpms
+            if e.name != self.end_name and self.writes_output(e.name)
+        ] + [(self.end_object, svals[self.end_name])]
+        self.convert_outputs(
+            lambda output: self.gdf_to_hdf5(
+                gptbeamfilename=self.objectname + "_out.gdf",
+                screen=output[0],
+                cathode=cathode,
+                gdf=gdfbeam,
+                t0=self.headers["setfile"].time,
+                sval=output[1] - output[0].physical.length / 2 + self.entrance_s,
+            ),
+            outputs,
         )
         if self.global_parameters["delete_tracking_files"]:
             os.remove(
@@ -628,7 +678,7 @@ class GptLattice(FrameworkLattice):
         rbf.gdf.write_gdf_beam_file(
             self.global_parameters["beam"],
             self.global_parameters["master_subdir"] + "/" + gdfbeamfilename,
-            normalise_x=self.start_object.physical.middle.x,
+            normalise_x=float(self.to_local(self.start_object.physical.middle)[0]),
             cathode=cathode,
         )
         self.brho = self.global_parameters["beam"].brho
@@ -653,7 +703,7 @@ class GptLattice(FrameworkLattice):
             GPT output file, relative to `master_subdir`
         cathode: bool
             Unused
-        gdf: GdfBeam or None
+        gdf: gdf_beam or None
             Already-loaded GDF file, to avoid re-reading it
         t0: float
             Time offset added to the beam [s]
@@ -666,7 +716,7 @@ class GptLattice(FrameworkLattice):
             rbf.gdf.read_gdf_beam_file(
                 beam,
                 os.path.join(self.global_parameters["master_subdir"], gptbeamfilename),
-                position=positions.get(screen.name, screen.physical.middle.z),
+                position=positions.get(screen.name, self.local_z(screen.physical.middle)),
                 gdfbeam=gdf,
             )
         except ValueError as exc:
@@ -674,6 +724,9 @@ class GptLattice(FrameworkLattice):
             return
         beam._beam.t = UnitValue(beam._beam.t.val + t0, units="s")
         beam._beam.s = UnitValue(sval, units="m")
+        # GDF holds no species name; the tracked one is the primary (the per-particle
+        # q and m say what each particle is, so a mixed beam is split on writing)
+        beam.species = self.global_parameters["beam"].species
         hdf5_filename = self.output_basename(screen.name) + ".openpmd.hdf5"
         rbf.openpmd.write_openpmd_beam_file(
             beam,
@@ -681,16 +734,13 @@ class GptLattice(FrameworkLattice):
         )
 
 
-# ---------------------------------------------------------------------------
-# Backwards compatibility: names renamed for PEP 8. Served lazily with a
-# FutureWarning so downstream consumers keep working.
-# ---------------------------------------------------------------------------
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
+        "frameworkLattice": "FrameworkLattice",
+        "gdf_beam": "GdfBeam",
         "gptLattice": "GptLattice",
+        "saveFile": "save_file",
     },
 )

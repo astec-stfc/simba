@@ -1,7 +1,7 @@
+from simba._compat import deprecated_aliases, deprecated_kwargs
 import os
 import easygdf
 import numpy as np
-from simba._compat import deprecated_kwargs
 from ..gdf_beam import GdfBeam
 from .. import constants
 from ..units import UnitValue
@@ -74,13 +74,13 @@ def read_gdf_beam_file_object(file):
 
     Parameters
     ----------
-    file: str or GdfBeam
+    file: str or gdf_beam
         Path to a GPT ``.gdf`` file, or an existing
         :class:`~simba.modules.gdf_beam.GdfBeam`.
 
     Returns
     -------
-    GdfBeam
+    gdf_beam
         The opened beam file.
     """
     if isinstance(file, str):
@@ -88,7 +88,7 @@ def read_gdf_beam_file_object(file):
     elif isinstance(file, GdfBeam):
         gdfbeam = file
     else:
-        raise Exception("file is not str or GdfBeam object!")
+        raise Exception("file is not str or gdf_beam object!")
     return gdfbeam
 
 
@@ -110,10 +110,11 @@ def read_gdf_beam_file(
     if position is not None:
         self.longitudinal_reference = "t"
         gdfbeamdata = gdfbeam.get_position(position)
-        if gdfbeamdata is not None:
-            time = None
-        else:
+        if gdfbeamdata is None:
             raise ValueError(f"GDF DID NOT find position {position}")
+        if not len(getattr(gdfbeamdata, "x", [])):
+            raise ValueError(f"GDF has no particles at position {position}")
+        time = None
     elif position is None and time is not None:
         self.longitudinal_reference = "z"
         gdfbeamdata = gdfbeam.get_time(time)
@@ -244,9 +245,22 @@ def read_gdf_beam_file(
                 units="m",
             )
 
-    self._beam.nmacro = UnitValue(gdfbeamdata.nmacro, units='C')
-    self._beam.set_total_charge(gdfbeamdata.nmacro * self._beam.particle_charge)
+    self._beam.nmacro = UnitValue(gdfbeamdata.nmacro)
+    # per macroparticle, not set_total_charge(array)
+    self._beam.charge = UnitValue(
+        np.asarray(gdfbeamdata.nmacro) * np.asarray(self._beam.particle_charge), units="C"
+    )
+    self._beam.total_charge = UnitValue(float(np.sum(self._beam.charge)), units="C")
 
     self._beam.status = UnitValue(np.full(len(self.z), 5))
 
     return gdfbeam
+
+
+__getattr__ = deprecated_aliases(
+    __name__,
+    globals(),
+    {
+        "gdf_beam": "GdfBeam",
+    },
+)

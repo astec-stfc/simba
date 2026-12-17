@@ -1,5 +1,5 @@
 """RMS sizes and spreads of a particle distribution."""
-from simba._compat import DeprecatedMethodAliases
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 import numpy as np
 from pydantic import (
     BaseModel,
@@ -11,7 +11,6 @@ from ...units import UnitValue
 
 class Sigmas(DeprecatedMethodAliases, BaseModel):
     """RMS sizes and spreads of a particle distribution."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "St": "st",
         "Sx": "sx",
@@ -141,8 +140,6 @@ class Sigmas(DeprecatedMethodAliases, BaseModel):
             / 100
         )
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

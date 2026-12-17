@@ -1,4 +1,5 @@
 """OPAL beam generator."""
+from simba._compat import deprecated_aliases
 import os
 import subprocess
 from typing import Any, Dict
@@ -19,7 +20,6 @@ class OPALGenerator(FrameworkGenerator):
     """
     Generates a cathode beam by emission in OPAL.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "postProcess": "post_process",
     }
@@ -305,3 +305,13 @@ class OPALGenerator(FrameworkGenerator):
             centered=False,
             sourcefilename=opalbeamfilename,
         )
+
+
+__getattr__ = deprecated_aliases(
+    __name__,
+    globals(),
+    {
+        "frameworkGenerator": "FrameworkGenerator",
+        "saveFile": "save_file",
+    },
+)

@@ -4,18 +4,20 @@ simba.codes.generators package
 Submodules
 ----------
 
-simba.codes.generators.astra module
------------------------------------
+simba.codes.generators.generators module
+----------------------------------------
 
-.. automodule:: simba.codes.generators.astra
+.. _generator-class:
+
+.. automodule:: simba.codes.generators.generators
    :members:
    :show-inheritance:
    :undoc-members:
 
-simba.codes.generators.generators module
-----------------------------------------
+simba.codes.generators.astra module
+-----------------------------------
 
-.. automodule:: simba.codes.generators.generators
+.. automodule:: simba.codes.generators.astra
    :members:
    :show-inheritance:
    :undoc-members:

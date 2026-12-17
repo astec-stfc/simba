@@ -11,6 +11,7 @@ map. A ``<lattice>_twiss.madx.hdf5`` summary is written for
 .. _cpymad: https://hibtc.github.io/cpymad/
 .. _MAD-X manual: https://madx.web.cern.ch/webguide/manual.html
 """
+from simba._compat import deprecated_aliases
 
 import contextlib
 import os
@@ -32,6 +33,7 @@ from ...modules.rf_focusing import tw1_focusing_matrix
 
 from laura.translator.converters.converter import translate_elements
 from laura.translator.converters.magnet import SolenoidTranslator
+from laura.translator.converters.matrix import MatrixTransformTranslator
 from laura.translator.utils.functions import (
     sanitize_string,
     madx_functional_definitions,
@@ -49,6 +51,8 @@ elementary_charge = constants.elementary_charge
 
 madx_accelerating_types = ("rfcavity", "twcavity")
 
+STEP_BACK_GAP = 1e-4
+
 # MAD-X particle names for the species supported by the beam object
 madx_particle_names = {
     "electron": "electron",
@@ -61,10 +65,12 @@ class MadxLattice(FrameworkLattice):
     """
     A line written as MAD-X ``SEQUENCE`` segments and tracked with cpymad.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
+        "postProcess": "post_process",
+        "preProcess": "pre_process",
         "segmentElements": "segment_elements",
         "trackBeam": "track_beam",
+        "writeElements": "write_elements",
     }
 
     code: str = "madx"
@@ -210,7 +216,7 @@ class MadxLattice(FrameworkLattice):
 
     segment_p0c: Dict = {}
     """Reference momentum [eV/c] of each element's segment, by name; used by
-    :meth:`post_process` to convert canonical Twiss to trace space."""
+    :meth:`postProcess` to convert canonical Twiss to trace space."""
 
     output_beams: Dict = {}
     """Beam at each observation point, by name."""
@@ -222,7 +228,7 @@ class MadxLattice(FrameworkLattice):
     """``EALIGN`` input by ``(segment name, thick)``, built once; see :meth:`apply_alignment`."""
 
     _observation_points: Dict = None
-    """Cache of :meth:`observation_points` by segment; cleared by :meth:`segment_elements`."""
+    """Cache of :meth:`observation_points` by segment; cleared by :meth:`segmentElements`."""
 
     logfile: Any = None
     """MAD-X log file handle."""
@@ -246,6 +252,7 @@ class MadxLattice(FrameworkLattice):
                 self.madxglobal.update({k: v})
         # settable configuration fields, from global settings or the lattice
         # file block
+        # the settings key trackBeam sets the field track_beam
         fields = {k: k for k in madxglobal} | {"trackBeam": "track_beam"}
         for f, attr in fields.items():
             if f in self.madxglobal:
@@ -306,7 +313,23 @@ class MadxLattice(FrameworkLattice):
                 current = []
         if len(current) > 0:
             segments.append(current)
+        for i in range(len(segments) - 1, -1, -1):
+            seg = segments[i]
+            if len(segments) > 1 and self._sval_out[seg[-1]] - self._sval_in[seg[0]] <= 0:
+                if i + 1 < len(segments):
+                    segments[i + 1] = seg + segments[i + 1]
+                else:
+                    segments[i - 1] += seg
+                del segments[i]
         self.segments = segments
+        self._madx_shift = {}
+        for segnames in segments:
+            shift = 0.0
+            for name in segnames:
+                self._madx_shift[name] = shift
+                d = self._elem_dict[name]
+                if d.hardware_type.lower() == "drift" and d.physical.length < 0:
+                    shift += STEP_BACK_GAP - d.physical.length
         return segments
 
     def write_elements(self) -> str:
@@ -333,7 +356,7 @@ class MadxLattice(FrameworkLattice):
             seqname = self.segment_name(iseg)
             seg_s0 = self._sval_in[segnames[0]]
             seg_s1 = self._sval_out[segnames[-1]]
-            seg_len = seg_s1 - seg_s0
+            seg_len = seg_s1 - seg_s0 + self._madx_shift[segnames[-1]]
             # the written file's default; input_segment sets the tracked momentum's
             design_p0c = np.sqrt(max(self._design_energy**2 - self.rest_energy**2, 0.0))
             if design_p0c:
@@ -351,8 +374,22 @@ class MadxLattice(FrameworkLattice):
                     )
                 else:
                     at = self._sval_in[name] - seg_s0 + d.physical.length / 2.0
+                at += self._madx_shift[name]
                 if isinstance(d, SolenoidTranslator):
                     estr = d.to_madx(at=at, Brho=self.rigidity_name(iseg)).strip()
+                elif isinstance(d, MatrixTransformTranslator):
+                    gamma = self._design_energy / self.rest_energy if self._design_energy else None
+                    estr = d.to_madx(at=at, gamma=gamma).strip()
+                elif d.hardware_type.lower() == "drift" and d.physical.length < 0:
+                    entrance = at - d.physical.length / 2.0
+                    L = d.physical.length - STEP_BACK_GAP
+                    bg2 = (self._design_energy / self.rest_energy) ** 2 - 1
+                    estr = (
+                        f"{sanitize_string(name)}_gap: drift, l = {STEP_BACK_GAP}, "
+                        f"at = {entrance + STEP_BACK_GAP / 2.0};\n"
+                        f"{sanitize_string(name)}: matrix, l = 0, rm12 = {L}, rm34 = {L}, "
+                        f"rm56 = {L / bg2 if bg2 > 0 else 0.0}, at = {entrance + STEP_BACK_GAP};"
+                    )
                 else:
                     estr = d.to_madx(at=at).strip()
                 if d.madx_alignment():
@@ -360,28 +397,26 @@ class MadxLattice(FrameworkLattice):
                         (sanitize_string(d.name).lower(), at, d)
                     )
                 if d.hardware_type.lower() == "rfcavity":
-                    if d.cavity.structure_type == "StandingWave" or not self.tw_focusing:
+                    if d.structure_type == "StandingWave" or not self.tw_focusing:
                         if self.cavity_model.lower() == "rsmatrix" and not self.fixed_reference:
                             estr, self._design_energy = self.rs_matrix_cavity(
                                 estr, d.physical.length, at, self._design_energy
                             )
-                        elif (
-                            self.cavity_model.lower() == "sliced"
-                            and self.nslice_rfcavity > 1
-                        ):
-                            estr = self.slice_cavity(estr, d.physical.length, at)
-                    elif d.cavity.structure_type == "TravellingWave":
+                        elif self.cavity_model.lower() in ("sliced", "thin"):
+                            estr, self._design_energy = self.slice_cavity(
+                                estr, d.physical.length, at, self._design_energy
+                            )
+                    elif d.structure_type == "TravellingWave":
                         if self.cavity_model.lower() == "rsmatrix" and not self.fixed_reference:
                             estr, self._design_energy = self.tw_matrix_cavity(
                                 estr, d.physical.length, at, self._design_energy,
                                 end1_focus=bool(d.simulation.end1_focus),
                                 end2_focus=bool(d.simulation.end2_focus),
                             )
-                        elif (
-                            self.cavity_model.lower() == "sliced"
-                            and self.nslice_rfcavity > 1
-                        ):
-                            estr = self.slice_cavity(estr, d.physical.length, at)
+                        elif self.cavity_model.lower() in ("sliced", "thin"):
+                            estr, self._design_energy = self.slice_cavity(
+                                estr, d.physical.length, at, self._design_energy
+                            )
                 lines.append(estr)
             lines.append("endsequence;")
             seqstr = "\n".join(lines)
@@ -510,7 +545,7 @@ class MadxLattice(FrameworkLattice):
             if energy <= m0:
                 warn(
                     "MADX: beam energy unknown when writing the lattice -- "
-                    "using a thin-kick cavity model. Call pre_process() "
+                    "using a thin-kick cavity model. Call preProcess() "
                     "before write() to enable the rsmatrix cavity model."
                 )
             return cavstring, energy
@@ -554,7 +589,25 @@ class MadxLattice(FrameworkLattice):
             + ", ".join([f"{k} = {v}" for k, v in others.items()])
             + f", at = {at + L / 2.0};"
         )
-        return matrixstr + "\n" + cavstr, energy + de
+        return matrixstr + "\n" + cavstr + "\n" + self._cavity_time_saved(elemname, L, at, energy, energy + de), energy + de
+
+    def _cavity_time_saved(
+        self, elemname: str, L: float, at: float, energy: float, energy_out: float, kicks: int = 0
+    ) -> str:
+        """
+        A zero-length ``MATRIX`` at the cavity exit, whose ``kick5`` gives the design particle the
+        correct time.
+        """
+        m0 = self.rest_energy
+        if kicks:  # the energy over each drift, half a slice at either end
+            E = np.linspace(energy, energy_out, kicks + 1)
+            lengths = np.r_[0.5, np.ones(kicks - 1), 0.5] * L / kicks
+        else:
+            E, lengths = np.array([energy]), np.array([L])
+        model = float(np.sum(lengths * E / np.sqrt(E**2 - m0**2)))
+        p0, p1 = np.sqrt(energy**2 - m0**2), np.sqrt(energy_out**2 - m0**2)
+        saved = model - L * (p1 - p0) / (energy_out - energy)
+        return f"{elemname}_TOF: matrix, l = 0, kick5 = {saved}, at = {at + L / 2.0};"
 
     def tw_matrix_cavity(
         self,
@@ -600,7 +653,7 @@ class MadxLattice(FrameworkLattice):
             if energy <= m0:
                 warn(
                     "MADX: beam energy unknown when writing the lattice -- "
-                    "using a thin-kick cavity model. Call pre_process() "
+                    "using a thin-kick cavity model. Call preProcess() "
                     "before write() to enable the tw1 cavity model."
                 )
             return cavstring, energy
@@ -633,12 +686,13 @@ class MadxLattice(FrameworkLattice):
             + ", ".join([f"{k} = {v}" for k, v in others.items()])
             + f", at = {at + L / 2.0};"
         )
-        return matrixstr + "\n" + cavstr, energy_out
+        return matrixstr + "\n" + cavstr + "\n" + self._cavity_time_saved(elemname, L, at, energy, energy_out), energy_out
 
-    def slice_cavity(self, cavstring: str, length: float, at: float) -> str:
+    def slice_cavity(self, cavstring: str, length: float, at: float, energy: float) -> tuple:
         """
-        Split a cavity into :attr:`nslice_rfcavity` equal sub-cavities, so thin
-        tracking reproduces adiabatic damping.
+        Split a cavity into :attr:`nslice_rfcavity` equal sub-cavities (one for the
+        ``thin`` :attr:`cavity_model`), so thin tracking reproduces adiabatic damping,
+        and correct the design particle's time of flight (:meth:`_cavity_time_saved`).
 
         Parameters
         ----------
@@ -648,26 +702,34 @@ class MadxLattice(FrameworkLattice):
             Cavity length [m]
         at: float
             Cavity centre within the segment [m]
+        energy: float
+            Design total energy at the cavity entrance [eV]
 
         Returns
         -------
-        str
-            Sub-cavity definitions, or `cavstring` if it cannot be sliced safely
+        tuple
+            (sub-cavity definitions, or `cavstring` if it cannot be sliced safely; exit energy [eV])
         """
-        n = int(self.nslice_rfcavity)
-        if n <= 1 or length <= 0:
-            return cavstring
-        # deferred (":=") expressions cannot be rescaled safely
-        if ":=" in cavstring:
-            return cavstring
+        n = max(int(self.nslice_rfcavity), 1) if self.cavity_model.lower() == "sliced" else 1
+        if length <= 0 or ":=" in cavstring:
+            return cavstring, energy
         elemname, etype, attrs = self.parse_madx_element(cavstring)
         if etype not in madx_accelerating_types:
-            return cavstring
+            return cavstring, energy
         try:
             volt = float(attrs.get("volt", 0.0))
+            lag = float(attrs.get("lag", 0.0))
             L = float(attrs.get("l", length))
         except ValueError:
-            return cavstring
+            return cavstring, energy
+        de = volt * 1e6 * np.sin(2 * np.pi * lag)  # MV -> eV
+        timing = (
+            ""
+            if self.fixed_reference or energy <= self.rest_energy or L <= 0 or abs(de) < 1e-9 * energy
+            else "\n" + self._cavity_time_saved(elemname, L, at, energy, energy + de, kicks=n)
+        )
+        if n == 1:
+            return cavstring + timing, energy + de
         others = {
             k: v for k, v in attrs.items() if k not in ("volt", "l", "at")
         }
@@ -681,11 +743,11 @@ class MadxLattice(FrameworkLattice):
                 + [f"at = {slat}"]
             )
             lines.append(f"{slname}: rfcavity, {attrstr};")
-        return "\n".join(lines)
+        return "\n".join(lines) + timing, energy + de
 
     def write(self) -> None:
         """
-        Write :meth:`write_elements` to ``<name>.madx`` in `master_subdir`.
+        Write :meth:`writeElements` to ``<name>.madx`` in `master_subdir`.
         """
         fulltext = self.write_elements()
         latticefile = (
@@ -882,7 +944,8 @@ class MadxLattice(FrameworkLattice):
             Arrays from the ``trackone`` table
         """
         npart = len(coords["x"])
-        madx.input("track, onepass, onetable;")
+        # aperture: a particle outside an element's aperture (a collimator's) is lost and leaves the table
+        madx.input("track, onepass, onetable, aperture=true;")
         startlines = [
             "start, x={:.15g}, px={:.15g}, y={:.15g}, py={:.15g}, "
             "t={:.15g}, pt={:.15g};".format(
@@ -929,7 +992,8 @@ class MadxLattice(FrameworkLattice):
         Dict
             Coordinate arrays, including the surviving ``number``
         """
-        at_s = np.abs(trackdata["s"] - s_target) < 1e-8
+        # 1 um: MAD-X drops sub-micron drifts that SIMBA's s still counts
+        at_s = np.abs(trackdata["s"] - s_target) < 1e-6
         if turn is not None:
             mask = at_s & (trackdata["turn"] == turn)
             out = {k: trackdata[k][mask] for k in trackdata}
@@ -1228,33 +1292,30 @@ class MadxLattice(FrameworkLattice):
         }
 
     def initial_twiss_conditions(self, bm: rbf.Beam) -> Dict:
-        """Initial Twiss conditions for the model Twiss, from the beam"""
+        """
+        Initial Twiss conditions for the model Twiss, from the beam, or
+        beta = 1 m and alpha = 0 (with a warning) if the beam gives none.
+        """
+        init = {
+            "betx": 1.0, "alfx": 0.0, "bety": 1.0, "alfy": 0.0,
+            "dx": 0.0, "dpx": 0.0, "dy": 0.0, "dpy": 0.0, "mux": 0.0, "muy": 0.0,
+        }
         try:
-            return {
+            beam = {
                 "betx": float(bm.twiss.beta_x_corrected),
                 "alfx": float(bm.twiss.alpha_x_corrected),
                 "bety": float(bm.twiss.beta_y_corrected),
                 "alfy": float(bm.twiss.alpha_y_corrected),
-                "dx": 0.0,
-                "dpx": 0.0,
-                "dy": 0.0,
-                "dpy": 0.0,
-                "mux": 0.0,
-                "muy": 0.0,
             }
-        except Exception:
-            return {
-                "betx": 1.0,
-                "alfx": 0.0,
-                "bety": 1.0,
-                "alfy": 0.0,
-                "dx": 0.0,
-                "dpx": 0.0,
-                "dy": 0.0,
-                "dpy": 0.0,
-                "mux": 0.0,
-                "muy": 0.0,
-            }
+        except Exception as ex:
+            reason = repr(ex)
+        else:
+            if all(np.isfinite(list(beam.values()))) and beam["betx"] > 0 and beam["bety"] > 0:
+                init.update(beam)
+                return init
+            reason = f"the beam's Twiss is {beam}"
+        warn(f"{self.objectname}: the model Twiss starts from beta = 1 m, alpha = 0 ({reason})")
+        return init
 
     @staticmethod
     def rescale_twiss_init(init: Dict, ratio: float) -> Dict:
@@ -1346,11 +1407,15 @@ class MadxLattice(FrameworkLattice):
         turn: int, optional
             Turn number
         """
-        if not self.writes_output(name):
-            return
-        bm.turn = self.beam_turn(turn)
-        self.write_beam_file(bm, name, turn)
-        self.output_beams[self.output_basename(name, turn=turn)] = bm
+        self.write_output_beams([(name, bm, turn)])
+
+    def write_output_beams(self, beams: list) -> None:
+        """:meth:`write_output_beam` for each ``(name, beam, turn)``, the files in parallel."""
+        beams = [b for b in beams if self.writes_output(b[0])]
+        for name, bm, turn in beams:
+            bm.turn = self.beam_turn(turn)
+            self.output_beams[self.output_basename(name, turn=turn)] = bm
+        self.convert_outputs(lambda b: self.write_beam_file(b[1], b[0], b[2]), beams)
 
     def run(self) -> None:
         """
@@ -1637,6 +1702,7 @@ class MadxLattice(FrameworkLattice):
                 tbar = tbar0 + (madx_turn - 1) * seg_len / (
                     coords["beta0"] * speed_of_light
                 )
+            outputs = []
             for name, s_local in observe:
                 data = self.extract_observation(trackdata, s_local, turn=madx_turn)
                 if len(data["x"]) == 0:
@@ -1654,8 +1720,9 @@ class MadxLattice(FrameworkLattice):
                 )
                 # the end of the line is written once more below, from the
                 # last turn; see `track_segment_beam` for the same guard
-                if name != self.end or name_turn is not None:
-                    self.write_output_beam(name, bm, turn=name_turn)
+                if name != self.end_name or name_turn is not None:
+                    outputs.append((name, bm, name_turn))
+            self.write_output_beams(outputs)
 
             data = self.extract_observation(trackdata, seg_len, turn=madx_turn)
             if len(data["x"]) == 0:
@@ -1843,10 +1910,11 @@ class MadxLattice(FrameworkLattice):
         trackdata = self.run_track(madx, coords, observe)
         charge_per_particle = charge_total / npart
 
+        outputs = []
         for name, s_local in observe:
             if not record:
                 continue
-            data = self.extract_observation(trackdata, s_local)
+            data = self.extract_observation(trackdata, s_local + self._madx_shift[name])
             if len(data["x"]) == 0:
                 warn(f"MADX: no particles recorded at {name}")
                 continue
@@ -1865,10 +1933,11 @@ class MadxLattice(FrameworkLattice):
             self.store_beam_data(
                 name, bm, spos, elem.physical.middle.z, turn=name_turn
             )
-            if name != self.end or name_turn is not None:
-                self.write_output_beam(name, bm, turn=name_turn)
+            if name != self.end_name or name_turn is not None:
+                outputs.append((name, bm, name_turn))
+        self.write_output_beams(outputs)
 
-        data = self.extract_observation(trackdata, seg_len)
+        data = self.extract_observation(trackdata, seg_len + self._madx_shift[segnames[-1]])
         nlost = npart - len(data["x"])
         if nlost > 0:
             warn(f"MADX: {nlost} particles lost in segment")
@@ -1946,9 +2015,9 @@ class MadxLattice(FrameworkLattice):
         observe = self.observation_points(segnames)
         trackdata = self.run_track(madx, probecoords, observe)
 
-        def transformed_beam_at(s_local: float, zpos: float, spos: float):
+        def transformed_beam_at(s_local: float, zpos: float, spos: float, name: str):
             """Distribution mapped to ``s_local``, or None if a probe was lost."""
-            data = self.extract_observation(trackdata, s_local)
+            data = self.extract_observation(trackdata, s_local + self._madx_shift[name])
             if len(data["x"]) != 13:
                 return None
             centroid_out, rmatrix = map_from_probes(
@@ -1965,26 +2034,29 @@ class MadxLattice(FrameworkLattice):
                 ref_index=ref_index,
             )
 
+        outputs = []
         for name, s_local in observe:
             if not record:
                 continue
             elem = self._elements_with_drifts[name]
             spos = seg_s0 + s_local + sstart_lattice
-            bm = transformed_beam_at(s_local, elem.physical.middle.z, spos)
+            bm = transformed_beam_at(s_local, elem.physical.middle.z, spos, name)
             if bm is None:
                 warn(f"MADX single-particle: probe particles lost at {name}")
                 continue
             self.store_beam_data(
                 name, bm, spos, elem.physical.middle.z, turn=name_turn
             )
-            if name != self.end or name_turn is not None:
-                self.write_output_beam(name, bm, turn=name_turn)
+            if name != self.end_name or name_turn is not None:
+                outputs.append((name, bm, name_turn))
+        self.write_output_beams(outputs)
 
         endelem = self._elements_with_drifts[segnames[-1]]
         bm_end = transformed_beam_at(
             seg_len,
             endelem.physical.end.z,
             self._sval_out[segnames[-1]] + sstart_lattice,
+            segnames[-1],
         )
         if bm_end is None:
             raise RuntimeError(
@@ -2083,12 +2155,11 @@ class MadxLattice(FrameworkLattice):
             )
 
 
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
+        "frameworkLattice": "FrameworkLattice",
         "madxLattice": "MadxLattice",
     },
 )

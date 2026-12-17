@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 import re
 from munch import Munch
 import easygdf
@@ -91,8 +92,6 @@ class GdfBeam(Munch):
             return Munch(self._times[time])
         return None
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

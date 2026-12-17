@@ -1,4 +1,5 @@
 """Microbunching-gain (MBI) physics process for Ocelot."""
+from simba._compat import DeprecatedMethodAliases
 
 import numpy as np
 from ocelot.common.globals import I_Alfven, Z0, m_e_MeV, q_e, speed_of_light
@@ -87,7 +88,7 @@ def p0(lamb: float, compression_factor: float, sdelta: float, r56: float, b0: fl
     return -1j * kfac * r56fac * sigdfac * b0
 
 
-class MBI(PhysProc):
+class MBI(DeprecatedMethodAliases, PhysProc):
     """
     Microbunching-gain physics process, following `Tsai et al`_ (equation numbers refer to it).
 
@@ -111,6 +112,11 @@ class MBI(PhysProc):
     csr: bool
         Include CSR impedance
     """
+    _DEPRECATED_METHOD_ALIASES = {
+        "kernel_K0": "kernel_k0",
+        "kernel_K1": "kernel_k1",
+        "kernel_K2": "kernel_k2",
+    }
 
     def __init__(
         self,

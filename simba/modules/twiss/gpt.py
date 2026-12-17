@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 import os
 import numpy as np
 from ..gdf_emit import GdfEmit
@@ -100,3 +101,12 @@ def read_gdf_twiss_files(self, filename=None, gdfbeam=None, reset=True):
             eta_x_beam=0.0, eta_xp_beam=0.0, eta_y_beam=0.0, eta_yp_beam=0.0,
             beta_x_beam=0.0, beta_y_beam=0.0, alpha_x_beam=0.0, alpha_y_beam=0.0,
         )
+
+
+__getattr__ = deprecated_aliases(
+    __name__,
+    globals(),
+    {
+        "gdf_emit": "GdfEmit",
+    },
+)

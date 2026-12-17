@@ -100,6 +100,14 @@ simba.modules.beams.plot module
    :show-inheritance:
    :undoc-members:
 
+simba.modules.beams.rftrack module
+----------------------------------
+
+.. automodule:: simba.modules.beams.rftrack
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 simba.modules.beams.sdds module
 -------------------------------
 

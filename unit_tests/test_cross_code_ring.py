@@ -8,6 +8,7 @@ from functools import cache
 import numpy as np
 import pytest
 
+from simba.codes.bmad.bmad import preload_bmad_gsl
 from simba.modules.matrices import (
     fractional_tune,
     momentum_compaction,
@@ -47,7 +48,7 @@ def xsuite_ring():
     line.build_tracker()
     tw = line.twiss(method="4d")
     matrix = np.asarray(
-        line.compute_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
+        line.get_R_matrix(particle_on_co=tw.particle_on_co)["R_matrix"]
     )
     return matrix, tw
 
@@ -116,7 +117,9 @@ def madx_ring(bend=()):
     return total, madx.table.summ
 
 
-BMAD_SO = "/home/xkc85723/Documents/bmad-ecosystem/production/lib/libtao.so"
+from helpers import BMAD_SO
+
+preload_bmad_gsl(BMAD_SO)  # before any Tao; see preload_bmad_gsl
 
 
 def bmad_ring_file(rf=False):
@@ -144,9 +147,9 @@ def bmad_ring():
     pytest.importorskip("pytao")
     if not os.path.exists(BMAD_SO):
         pytest.skip("Bmad libtao not installed")
-    from pytao import Tao
+    from simba.codes.bmad.bmad import open_tao
 
-    tao = Tao(lattice_file=bmad_ring_file(), so_lib=BMAD_SO, noplot=True)
+    tao = open_tao(lattice_file=bmad_ring_file(), so_lib=BMAD_SO, noplot=True)
 
     def tunes():
         out = {}
@@ -168,6 +171,50 @@ def bmad_ring():
         "chromaticity_x": (plus["x"] - minus["x"]) / (2 * delta),
         "chromaticity_y": (plus["y"] - minus["y"]) / (2 * delta),
     }
+
+
+@cache
+def impactx_ring():
+    """``impactxLattice``'s own probe maps and chromaticity, on ImpactX dicts."""
+    pytest.importorskip("impactx")
+    from simba.codes.impactx.impactx import ImpactXLattice
+
+    class FakeImpactX:
+        chromaticity = ImpactXLattice.chromaticity
+        _closed_orbit = ImpactXLattice._closed_orbit
+        _track_probes = ImpactXLattice._track_probes
+        _set_reference = ImpactXLattice._set_reference
+        _lattice = ImpactXLattice._lattice
+        _qm = ImpactXLattice._qm
+        fixed_reference = True
+        reference_charge, rest_energy, reference_p0c = -1, MC2, PC
+        reference_energy = math.hypot(PC, MC2)
+        dicts = [
+            {"type": "ExactQuad", "name": "qf", "ds": QUAD_L, "k": QUAD_K1, "int_order": 4},
+            {"type": "ExactDrift", "name": "d", "ds": DRIFT_L},
+            {"type": "ExactSbend", "name": "b", "ds": BEND_L, "phi": math.degrees(ANGLE)},
+            {"type": "ExactDrift", "name": "d", "ds": DRIFT_L},
+            {"type": "ExactQuad", "name": "qd", "ds": QUAD_L, "k": -QUAD_K1, "int_order": 4},
+            {"type": "ExactDrift", "name": "d", "ds": DRIFT_L},
+        ] * NCELL
+
+    lattice = FakeImpactX()
+    return lattice._closed_orbit(np.zeros(6), 4)[1], lattice.chromaticity()
+
+
+def test_impactx_agrees_on_the_tune():
+    for plane in ("x", "y"):
+        assert fractional_tune(impactx_ring()[0], plane) == pytest.approx(
+            fractional_tune(xsuite_ring()[0], plane), abs=1e-9
+        )
+
+
+def test_impactx_sides_with_xsuite_on_chromaticity():
+    """Horizontally all agree; vertically ImpactX's exact bend gives Xsuite's -0.4613, not MAD-X's -0.6536."""
+    _, tw = xsuite_ring()
+    chromaticity = impactx_ring()[1]
+    assert chromaticity[0] == pytest.approx(float(tw.dqx), rel=1e-5)
+    assert chromaticity[1] == pytest.approx(float(tw.dqy), rel=1e-4)
 
 
 @pytest.mark.parametrize("plane", ["x", "y"])
@@ -349,6 +396,7 @@ def test_ocelot_reports_the_tune_through_simba_not_just_through_ocelot():
         read_optics_summary = OcelotLattice.read_optics_summary
         _ocelot_periodic = OcelotLattice._ocelot_periodic
         read_one_turn_map = OcelotLattice.read_one_turn_map
+        _closed_orbit_and_map = OcelotLattice._closed_orbit_and_map
         objectname = "ring"
         lat_obj = lattice
         _periodic = None
@@ -362,9 +410,7 @@ def test_ocelot_reports_the_tune_through_simba_not_just_through_ocelot():
 
 def test_bmad_chromaticity_survives_a_live_cavity():
     """With RF on, Tao's 6D closed orbit pins ``pz``, so the finite difference read zero."""
-    from pytao import Tao
-
-    from simba.codes.bmad.bmad import BmadLattice
+    from simba.codes.bmad.bmad import BmadLattice, open_tao
 
     expected = bmad_ring()  # no cavity
     path = bmad_ring_file(rf=True)
@@ -375,7 +421,7 @@ def test_bmad_chromaticity_survives_a_live_cavity():
         objectname = "ring"
         lattice_file = path
         chromaticity_delta = 1e-4
-        tao = Tao(lattice_file=path, so_lib=BMAD_SO, noplot=True)
+        tao = open_tao(lattice_file=path, so_lib=BMAD_SO, noplot=True)
 
     lattice = FakeBmad()
     summary = lattice.read_optics_summary()

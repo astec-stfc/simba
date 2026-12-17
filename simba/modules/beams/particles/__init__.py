@@ -1,6 +1,6 @@
 """Particle distribution in 6D phase space, its derived quantities and Twiss rematching."""
-
 from simba._compat import DeprecatedMethodAliases, deprecated_kwargs
+
 from copy import deepcopy as copy
 import warnings
 from math import copysign
@@ -30,11 +30,9 @@ class Particles(DeprecatedMethodAliases, BaseModel):
     """
     Particles in 6D phase space: x, y, z [m] (or t [s]) and px, py, pz [kg*m/s].
 
-    The analysis objects (:attr:`Centroids`, :attr:`Emittance`, :attr:`Kde`, :attr:`mve`,
-    :attr:`Sigmas`, :attr:`Slice`, :attr:`Twiss`) are built on first access.
+    The analysis objects (:attr:`centroids`, :attr:`emittance`, :attr:`kde`, :attr:`mve`,
+    :attr:`sigmas`, :attr:`slice`, :attr:`twiss`) are built on first access.
     """
-
-    
     _DEPRECATED_METHOD_ALIASES = {
         "BetaGamma": "beta_gamma",
         "Brho": "brho",
@@ -129,17 +127,18 @@ class Particles(DeprecatedMethodAliases, BaseModel):
     offset: UnitValue | list | np.ndarray = [0, 0, 0]
     """Position offset [x, y, z] [m]."""
 
-    species_name: Dict = {1: "electron", 2: "positron", 3: "proton", 4: "hydrogen"}
+    species_name: Dict = {1: "electron", 2: "positron", 3: "proton", 4: "hydrogen", 5: "photon"}
 
     mass_index: Dict = {
         1: constants.m_e,  # electron
         2: constants.m_e,  # positron
         3: constants.m_p,  # proton
         4: constants.m_p,  # hydrogen ion
+        5: 0.0,  # photon
     }
     """Mass [kg] of each particle index."""
 
-    charge_sign_index: Dict = {1: -1, 2: 1, 3: 1, 4: 1}
+    charge_sign_index: Dict = {1: -1, 2: 1, 3: 1, 4: 1, 5: 0}
     """Charge sign of each particle index."""
 
     def sign(self, x):
@@ -160,6 +159,8 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         -------
         int
         """
+        if m == 0 and q == 0:
+            return 5
         if m == constants.m_e or (0.9 * constants.m_e) < m < (1.1 * constants.m_e):
             if self.sign(q) > 0:
                 return 2
@@ -409,8 +410,8 @@ class Particles(DeprecatedMethodAliases, BaseModel):
 
     @property
     def energy(self) -> UnitValue:
-        """Total energy, gamma * rest energy [eV]."""
-        return UnitValue(self.gamma * self.particle_rest_energy_eV, "eV")
+        """Total energy, sqrt(E0^2 + cp^2) [eV]; not gamma * E0, which is inf * 0 for photons."""
+        return UnitValue(np.hypot(self.particle_rest_energy_eV.val, self.cp.val), "eV")
 
     @property
     def ex(self) -> UnitValue:
@@ -507,7 +508,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
             Position and angle
         beta, alpha: UnitValue or float or bool
             Target Twiss parameters; False keeps the beam's own
-        n_emit: UnitValue or float or bool
+        nEmit: UnitValue or float or bool
             Target normalised emittance; False keeps the beam's own
 
         Returns
@@ -559,7 +560,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         ----------
         beta, alpha: UnitValue or float
             Target Twiss parameters; give both or neither (warns if only one)
-        n_emit: UnitValue or float, optional
+        nEmit: UnitValue or float, optional
             Target normalised emittance
         """
         if all([beta is not None and alpha is not None and beta is not False and alpha is not False]):
@@ -591,7 +592,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         ----------
         beta, alpha: UnitValue or float or bool
             Target Twiss parameters; give both or neither (warns if only one)
-        n_emit: UnitValue or float or bool
+        nEmit: UnitValue or float or bool
             Target normalised emittance; False keeps the beam's own
         """
         if all([beta is not None and alpha is not None and beta is not False and alpha is not False]):
@@ -621,7 +622,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         n_emit: UnitValue | float = None,
     ) -> tuple:
         """
-        As :meth:`perform_transformation`, but with the starting Twiss and emittance taken from one slice.
+        As :meth:`performTransformation`, but with the starting Twiss and emittance taken from one slice.
 
         Parameters
         ----------
@@ -631,7 +632,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
             Position and angle of the whole beam
         beta, alpha: UnitValue or float, optional
             Target Twiss parameters; None keeps the slice's own
-        n_emit: UnitValue or float or bool, optional
+        nEmit: UnitValue or float or bool, optional
             Target normalised emittance; False keeps the slice's own
 
         Returns
@@ -683,7 +684,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         ----------
         beta, alpha: UnitValue or float
             Target Twiss parameters
-        n_emit: UnitValue or float or bool
+        nEmit: UnitValue or float or bool
             Target normalised emittance; False keeps the slice's own
         """
         peak_i_position = self.slice.slice_max_peak_current_slice
@@ -715,7 +716,7 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         ----------
         beta, alpha: UnitValue or float
             Target Twiss parameters
-        n_emit: UnitValue or float or bool
+        nEmit: UnitValue or float or bool
             Target normalised emittance; False keeps the slice's own
         """
         peak_i_position = self.slice.slice_max_peak_current_slice

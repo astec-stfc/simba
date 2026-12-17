@@ -1,7 +1,7 @@
+from simba._compat import deprecated_aliases, deprecated_kwargs
 import os
 import h5py
 import numpy as np
-from simba._compat import deprecated_kwargs
 from .. import constants
 from ..units import UnitValue
 
@@ -110,7 +110,8 @@ def write_hdf5_beam_file(
         inputgrp["total_charge"] = self._beam.total_charge
         inputgrp["npart"] = len(self.x)
         inputgrp["centered"] = centered
-        inputgrp["code"] = self.code
+        if self.code is not None:  # None for a generated beam or one read from openPMD
+            inputgrp["code"] = self.code
         inputgrp["particle_mass"] = mass
         inputgrp["toffset"] = toffset
         beamgrp = f.create_group("beam")
@@ -211,6 +212,9 @@ def read_hdf5_beam_file(self, filename, local=False):
         self._beam.clock = UnitValue(np.full(len(x), 0), "s")
         self._beam.t = UnitValue(t, "s")
         self._beam.set_total_charge(np.sum(self._beam.charge))
+        names = self.particle_species  # from each particle's mass and charge sign
+        if names is not None:
+            self.species = names[0]  # a mixed beam keeps its primary species first (see absorb)
         if h5file.get("beam/status") is not None:
             self._beam.status = UnitValue(np.array(h5file.get("beam/status")), "")
         elif bool(np.array(h5file.get("beam/cathode"))):
@@ -225,8 +229,6 @@ def read_hdf5_beam_file(self, filename, local=False):
         if local is True:
             rotate_beam_xz(self, self.theta, pre_offset=self.starting_position)
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

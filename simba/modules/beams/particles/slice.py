@@ -1,5 +1,5 @@
 """Slice properties of a particle distribution."""
-from simba._compat import DeprecatedMethodAliases
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 import numpy as np
 
 from ...units import UnitValue
@@ -14,7 +14,6 @@ from typing import Dict
 
 class Slice(DeprecatedMethodAliases, BaseModel):
     """Slice properties of a particle distribution, binned in time."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "_cp_Bins": "_cp_bins",
         "_t_Bins": "_t_bins",
@@ -659,8 +658,6 @@ class Slice(DeprecatedMethodAliases, BaseModel):
 
         return {f"order_{order - i}": coeff for i, coeff in enumerate(coeffs)}
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

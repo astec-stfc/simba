@@ -15,59 +15,31 @@ nothing.
 """
 
 import importlib
+import pathlib
 import sys
 import warnings
 
 import pytest
 
+import simba
+
 from simba._compat import SIMBA_RENAMES
 from simba._legacy import LEGACY_MODULES
 
-ALIAS_REGISTERING_MODULES = [
-    "simba.codes.astra.astra",
-    "simba.codes.cheetah.cheetah",
-    "simba.codes.csrtrack.csrtrack",
-    "simba.codes.elegant.elegant",
-    "simba.codes.executables",
-    "simba.codes.generators.generators",
-    "simba.codes.genesis.genesis",
-    "simba.codes.gpt.gpt",
-    "simba.codes.madx.madx",
-    "simba.codes.ocelot.ocelot",
-    "simba.codes.opal.opal",
-    "simba.codes.wake_t.wake_t",
-    "simba.codes.xsuite.xsuite",
-    "simba.framework",
-    "simba.framework_helper_functions",
-    "simba.framework_objects",
-    "simba.modules.beams",
-    "simba.modules.beams.cheetah",
-    "simba.modules.beams.hdf5",
-    "simba.modules.beams.particles.centroids",
-    "simba.modules.beams.particles.emittance",
-    "simba.modules.beams.particles.kde",
-    "simba.modules.beams.particles.minimum_volume_ellipse",
-    "simba.modules.beams.particles.sigmas",
-    "simba.modules.beams.particles.slice",
-    "simba.modules.beams.particles.twiss",
-    "simba.modules.beams.plot",
-    "simba.modules.beams.sdds",
-    "simba.modules.gdf_beam",
-    "simba.modules.gdf_emit",
-    "simba.modules.matrices",
-    "simba.modules.plotting.plotting",
-    "simba.modules.sdds_file",
-    "simba.modules.twiss",
-    "simba.modules.twiss.hdf5",
-    "simba.modules.wavefronts",
-]
+_SIMBA_DIR = pathlib.Path(simba.__file__).parent
+# every module with a deprecated_aliases table, found rather than listed, so a new one is not missed
+ALIAS_REGISTERING_MODULES = sorted(
+    "simba." + str(p.relative_to(_SIMBA_DIR).with_suffix("")).replace("/", ".").removesuffix(".__init__")
+    for p in _SIMBA_DIR.rglob("*.py")
+    if p.name != "_compat.py" and "deprecated_aliases(" in p.read_text(encoding="utf-8")
+)
 
 
 def _import_optional(mod):
     try:
         return importlib.import_module(mod)
     except ModuleNotFoundError as e:
-        if e.name != "zmq":
+        if (e.name or "").startswith("simba"):  # an optional code's package may be missing; simba's may not
             raise
 
 
@@ -97,7 +69,7 @@ class TestModuleLevelAliases:
                     issubclass(c.category, FutureWarning) for c in caught
                 ), f"{module_name}.{legacy} resolved without a FutureWarning"
                 checked += 1
-        assert checked >= 107, f"expected the full alias surface, checked {checked}"
+        assert checked >= 140, f"expected the full alias surface, checked {checked}"
 
     def test_unknown_attribute_still_raises(self):
         from simba.codes.astra import astra
@@ -109,12 +81,21 @@ class TestModuleLevelAliases:
 class TestLegacyModulePaths:
     """
     Module and package paths to lower_snake_case
-    (``simba.codes.astra`` -> ``simba.codes.astra``, ...), using a
+    (``simba.Codes.ASTRA`` -> ``simba.codes.astra``, ...), using a
     metapath finder instead of shim files -- see simba/_legacy.py.
     """
 
     _UNIMPORTABLE = {
+        "simba.modules.symmlinks",
+        "simba.support_files.check_yaml_with_center_datums",
+        "simba.support_files.convert_yaml_to_db",
+        "simba.support_files.convert_txt_to_hdf5_field",
+        "simba.support_files.elegant_to_yaml",
+        "simba.support_files.gdf_to_hdf5",
         "simba.support_files.gdf_to_sdds",
+        "simba.support_files.sdds_to_gdf",
+        "simba.support_files.sdds_to_hdf5",
+        "simba.support_files.update_yaml_to_center_datums",
     }
 
     def test_every_legacy_path_resolves_to_the_same_object(self):
@@ -135,7 +116,7 @@ class TestLegacyModulePaths:
             ), f"import {old} did not warn"
 
     def test_unknown_legacy_path_is_not_registered(self):
-        assert "simba.codes.NotARealCode" not in LEGACY_MODULES
+        assert "simba.Codes.NotARealCode" not in LEGACY_MODULES
 
     def test_legacy_subpackage_does_not_shadow_same_named_class(self):
         import simba.modules.beams as beams
@@ -143,7 +124,7 @@ class TestLegacyModulePaths:
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            importlib.import_module("simba.modules.beams.particles")
+            importlib.import_module("simba.Modules.Beams.Particles")
         assert beams.Particles is Particles
 
 
@@ -208,6 +189,73 @@ class TestInstanceMethodAndFieldAliases:
         ]
 
 
+class TestWireValuesWereNotRenamed:
+    """
+    A handful of strings are wire values -- written into lattice YAML, or
+    matched against simulation-code file formats -- not Python identifiers,
+    and renaming them would silently break existing data even though nothing
+    would raise. Pin them here.
+    """
+
+    def test_lattice_code_lookup_keys_are_unchanged(self):
+        """
+        The ``code`` field of a lattice YAML block (e.g. ``code: ocelot``)
+        selects the backend via this dict; those keys are user-facing wire
+        values, independent of the (now CapWords) class names they map to.
+        """
+        from simba import framework_lattices
+
+        assert set(framework_lattices.LATTICE_CLASSES) == {
+            "astra", "bdsim", "bmad", "cheetah", "csrtrack", "elegant", "fbpic", "genesis",
+            "gpt", "impactx", "madx", "ocelot", "opal", "ptarmigan", "rftrack", "slipstream",
+            "waket", "xsuite",
+        }
+
+    def test_group_type_lookup_keys_are_unchanged(self):
+        """Same idea for a group's ``type:`` value in lattice YAML."""
+        from simba import framework_elements
+
+        assert set(framework_elements.GROUP_CLASSES) == {
+            "chicane", "s_chicane", "r56_group", "element_group",
+        }
+
+
+
+def test_setting_a_legacy_name_sets_the_renamed_attribute():
+    from pydantic import BaseModel, ConfigDict
+
+    from simba._compat import DeprecatedMethodAliases
+
+    class Model(DeprecatedMethodAliases, BaseModel):
+        model_config = ConfigDict(extra="allow")  # as Framework: a missed rename would land here
+        _DEPRECATED_METHOD_ALIASES = {"trackBeam": "track_beam"}
+        track_beam: bool = True
+
+    model = Model()
+    with pytest.warns(FutureWarning, match="trackBeam was renamed to track_beam"):
+        model.trackBeam = False
+    assert model.track_beam is False
+    assert not model.model_extra
+
+
+def test_a_beam_serves_the_old_names_of_what_it_forwards():
+    """beam.BetaGamma is Particles.BetaGamma forwarded; Beam.__getattr__ shadows the mixin's, so it is its own case."""
+    import numpy as np
+
+    from simba.modules.beams import Beam
+    from simba.modules.units import UnitValue
+
+    beam = Beam()
+    beam.particles.particle_rest_energy_eV = UnitValue(np.full(3, 511e3), "eV/c")
+    for axis in "xyz":
+        setattr(beam.particles, axis, UnitValue(np.zeros(3), "m"))
+        setattr(beam.particles, f"p{axis}", UnitValue(np.full(3, 1e-21 if axis == "z" else 0.0), "kg*m/s"))
+    for old, new in [("BetaGamma", "beta_gamma"), ("Brho", "brho")]:
+        with pytest.warns(FutureWarning, match=f"{old} was renamed to {new}"):
+            value = getattr(beam, old)
+        np.testing.assert_array_equal(value, getattr(beam, new))
+
+
 class TestKeywordAliases:
     """Renamed keyword arguments, served by deprecated_kwargs."""
 
@@ -230,33 +278,3 @@ class TestKeywordAliases:
 
         assert hasattr(Particles.rematch_x_plane, "__wrapped__")
         assert hasattr(Framework.modify_element, "__wrapped__")
-
-
-class TestWireValuesWereNotRenamed:
-    """
-    A handful of strings are wire values -- written into lattice YAML, or
-    matched against simulation-code file formats -- not Python identifiers,
-    and renaming them would silently break existing data even though nothing
-    would raise. Pin them here.
-    """
-
-    def test_lattice_code_lookup_keys_are_unchanged(self):
-        """
-        The ``code`` field of a lattice YAML block (e.g. ``code: ocelot``)
-        selects the backend via this dict; those keys are user-facing wire
-        values, independent of the (now CapWords) class names they map to.
-        """
-        from simba import framework_lattices
-
-        assert set(framework_lattices.LATTICE_CLASSES) == {
-            "astra", "bmad", "cheetah", "csrtrack", "elegant", "genesis",
-            "gpt", "madx", "ocelot", "opal", "waket", "xsuite",
-        }
-
-    def test_group_type_lookup_keys_are_unchanged(self):
-        """Same idea for a group's ``type:`` value in lattice YAML."""
-        from simba import framework_elements
-
-        assert set(framework_elements.GROUP_CLASSES) == {
-            "chicane", "s_chicane", "r56_group", "element_group",
-        }

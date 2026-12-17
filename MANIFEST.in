@@ -1,3 +1,4 @@
 include simba/Executables.yaml
-prune simba/Support_Files
+prune simba/support_files
 recursive-include simba *.yaml
+include simba/codes/elegant/defns.rpn simba/codes/elegant/SDDS_LICENSE

@@ -1,4 +1,4 @@
-"""Bmad's turn-by-turn hand-back."""
+"""Bmad's frequency-map grid, turn by turn through ``long_term_tracking``."""
 
 import contextlib
 import math
@@ -9,9 +9,12 @@ import warnings
 import numpy as np
 import pytest
 
-from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.bmad.bmad import BmadLattice, preload_bmad_gsl
+from simba.framework_objects import FrameworkLattice
 
-BMAD_SO = "/home/xkc85723/Documents/bmad-ecosystem/production/lib/libtao.so"
+from helpers import BMAD_LTT, BMAD_SO
+
+preload_bmad_gsl(BMAD_SO)  # before any Tao; see preload_bmad_gsl
 
 PC = 1e9
 QUAD_L = 0.5
@@ -66,15 +69,15 @@ def _tao(path, **kwargs):
     by command saves the beam only at the first element of a repeated name.
     """
     pytest.importorskip("pytao")
-    if not os.path.exists(BMAD_SO):
-        pytest.skip("Bmad libtao not installed")
-    from pytao import Tao
+    if not (os.path.exists(BMAD_SO) and os.path.exists(BMAD_LTT)):
+        pytest.skip("Bmad libtao or long_term_tracking not installed")
+    from simba.codes.bmad.bmad import open_tao
 
     init = f"{os.path.splitext(path)[0]}.init"
     with open(init, "w") as handle:
         handle.write(INIT.format(lattice=os.path.basename(path), npart=NPART))
     with contextlib.chdir(os.path.dirname(path)):
-        return Tao(init_file=init, so_lib=BMAD_SO, noplot=True, **kwargs)
+        return open_tao(init_file=init, so_lib=BMAD_SO, noplot=True, **kwargs)
 
 
 def _write_lattice(directory, name, repeats, geometry, twiss=""):
@@ -93,8 +96,15 @@ def _load_beam(tao, beam, saved_at):
     tao.cmd("set global track_type = beam", raises=False)
 
 
+class Executables(dict):
+    """The local ``long_term_tracking``, outside a container."""
+
+    def build_command(self, command, workdir):
+        return command
+
+
 class FakeBmad:
-    """The real turn loop; only the framework around it, read for scalars, is faked."""
+    """The real grid tracking; only the framework around it, read for scalars, is faked."""
 
     # `_ALIVE` is a pydantic private attribute, so the class holds a
     # descriptor rather than the value.
@@ -104,13 +114,23 @@ class FakeBmad:
     _POSITION_FILE_CMD = BmadLattice._POSITION_FILE_CMD
     _write_position_file = BmadLattice._write_position_file
     _write_grid_beam_file = BmadLattice._write_grid_beam_file
+    _grid_points = BmadLattice._grid_points
     _track_grid_turn_by_turn = BmadLattice._track_grid_turn_by_turn
     read_closed_orbit = BmadLattice.read_closed_orbit
     da_grid = BmadLattice.da_grid
     apply_programs = BmadLattice.apply_programs
+    _programs = BmadLattice._programs
+    _run_long_term_tracking = BmadLattice._run_long_term_tracking
+    _write_ltt_init = BmadLattice._write_ltt_init
+    _ltt_beam_files = BmadLattice._ltt_beam_files
+    _read_ascii_beam = BmadLattice._read_ascii_beam
+    run_command = FrameworkLattice.run_command
 
     objectname = "ring"
     programs = ()
+    _ramper_lines = ""
+    executables = Executables(long_term_tracking=[BMAD_LTT])
+    run_settings = type("RunSettings", (), {"seed": 0})()
 
     def __init__(self, tao, lattice_file, turns=TURNS):
         self.tao = tao
@@ -281,27 +301,6 @@ def test_the_grid_file_round_trips_through_tao(directory):
         ]
     )
     assert back == pytest.approx(rows, rel=1e-12, abs=1e-18)
-
-
-def test_the_hand_back_cannot_go_through_set_beam_beginning(directory):
-    """Why the loop writes a file: `set beam beginning = END` reports no error
-    but the beam at END is identical every turn. If Tao fixes this, simplify."""
-    path = _write_lattice(directory, "handback.bmad", repeats=1, geometry="closed")
-    lattice = FakeBmad(_tao(path), path)
-    beam = os.path.join(directory, "handback.beam")
-    lattice._write_grid_beam_file(beam)
-
-    tao = lattice.tao
-    _load_beam(tao, beam, "END")
-    seen = []
-    for _ in range(3):
-        tao.track_beam("BEGINNING", "END", use_progress_bar=False)
-        seen.append(
-            np.asarray(tao.bunch1("END", coordinate="x", which="model", ix_bunch=1))
-        )
-        tao.cmd("set beam beginning = END", raises=False)
-
-    assert np.array_equal(seen[0], seen[1]) and np.array_equal(seen[1], seen[2])
 
 
 def test_tao_has_no_multi_turn_beam_tracking(directory):

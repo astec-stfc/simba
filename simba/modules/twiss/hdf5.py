@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 import h5py
 import numpy as np
 from ..units import UnitValue
@@ -96,8 +97,6 @@ def read_hdf5_twiss_file(self, filename):
                     ),
                 )
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

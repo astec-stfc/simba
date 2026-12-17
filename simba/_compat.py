@@ -129,10 +129,27 @@ class DeprecatedMethodAliases:
         """
         Alias tables from the whole MRO, most-derived winning.
         """
-        merged: dict[str, str] = {}
-        for klass in reversed(cls.__mro__):
-            merged.update(vars(klass).get("_DEPRECATED_METHOD_ALIASES", {}))
-        return merged
+        return _merged_aliases(cls)
+
+    def _renamed(self, name: str) -> str:
+        """
+        The current name for *name*, warning if it is a legacy one.
+        """
+        current = _merged_aliases(type(self)).get(name)
+        if current is None:
+            return name
+        warnings.warn(
+            f"{type(self).__name__}.{name} was renamed to {current} for "
+            f"PEP 8 compliance. The old name still works but will be "
+            f"removed in a future release.",
+            FutureWarning,
+            stacklevel=3,
+        )
+        return current
+
+    def __setattr__(self, name: str, value) -> None:
+        # without this, setting a legacy name makes a new attribute (or pydantic extra) and changes nothing
+        super().__setattr__(self._renamed(name), value)
 
     def __init_subclass__(cls, **kwargs) -> None:
         """
@@ -154,15 +171,8 @@ class DeprecatedMethodAliases:
                 )
 
     def __getattr__(self, name: str):
-        current = type(self)._merged_aliases().get(name)
-        if current is not None:
-            warnings.warn(
-                f"{type(self).__name__}.{name} was renamed to {current} for "
-                f"PEP 8 compliance. The old name still works but will be "
-                f"removed in a future release.",
-                FutureWarning,
-                stacklevel=2,
-            )
+        current = self._renamed(name)
+        if current != name:
             return getattr(self, current)
         # Defer to pydantic's BaseModel.__getattr__ (private attrs, extras).
         parent = getattr(super(), "__getattr__", None)
@@ -171,3 +181,11 @@ class DeprecatedMethodAliases:
         raise AttributeError(
             f"{type(self).__name__!r} object has no attribute {name!r}"
         )
+
+
+@functools.cache
+def _merged_aliases(cls: type) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    for klass in reversed(cls.__mro__):
+        merged.update(vars(klass).get("_DEPRECATED_METHOD_ALIASES", {}))
+    return merged

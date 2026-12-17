@@ -5,15 +5,14 @@ See `ASTRA manual`_.
 The namelist headers (``AstraNewRun``, ``AstraCharge``, ...) live in
 :mod:`laura.translator.converters.codes.astra`.
 
-    .. _ASTRA manual: https://www.desy.de/~mpyflo/Astra_manual/Astra-Manual_V3.2.pdf
+    .. _ASTRA manual: https://mpy.desy.de/sites/sites_desygroups/sites_extern/site_mpy/content/e329535/e329667/Astra-Manual_V3.2.pdf
 """
+from simba._compat import deprecated_aliases
 
 import os
 from copy import deepcopy
 from warnings import warn
 import numpy as np
-import lox
-from lox.worker.thread import ScatterGatherDescriptor
 from typing import ClassVar, Dict, Any
 from pydantic import Field, ConfigDict
 
@@ -22,7 +21,7 @@ from ...framework_helper_functions import expand_substitution, save_file
 from ...modules import beams as rbf
 from laura.models.diagnostic import DiagnosticElement
 from laura.models.element import Screen
-from laura.models.physical import PhysicalElement, Position
+from laura.models.physical import PhysicalElement
 from laura.translator.converters.codes.astra import (
     AstraNewRun,
     AstraCharge,
@@ -48,7 +47,6 @@ section_header_text_astra = {
 
 class AstraLattice(FrameworkLattice):
     """A :class:`~simba.framework_objects.FrameworkLattice` written as an ASTRA input file."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "find_ASTRA_filename": "find_astra_filename",
         "postProcess": "post_process",
@@ -57,13 +55,11 @@ class AstraLattice(FrameworkLattice):
 
     model_config = ConfigDict(validate_assignment=True)
 
-    screen_threaded_function: ClassVar[ScatterGatherDescriptor] = (
-        ScatterGatherDescriptor
-    )
-    """Threaded conversion of ASTRA screen outputs to openPMD"""
-
     code: str = "astra"
     """String indicating the lattice object type"""
+
+    tracks_multiple_species: ClassVar[bool] = True
+    """ASTRA reads each particle's species from the index column of its distribution."""
 
     allow_negative_drifts: bool = True
     """Flag to indicate whether negative drifts are allowed"""
@@ -74,7 +70,8 @@ class AstraLattice(FrameworkLattice):
     _toffset: float | None = None
     """Time offset of reference particle"""
 
-    _space_charge_mode: str | None = None
+    _reference_index: int = 0
+    """Index of the input particle ASTRA was given as its reference (first row); undone on reading"""
 
     headers: Dict = {}
     """Headers to be included in the ASTRA lattice file"""
@@ -94,9 +91,6 @@ class AstraLattice(FrameworkLattice):
     astra_headers: Dict[str, Any] = Field(default_factory=dict)
     """Headers for ASTRA input file"""
 
-    local_frame: bool | None = None
-    """Write the deck in the lattice's own frame (see :meth:`to_local`) rather than world coordinates."""
-
     def model_post_init(self, __context: Any) -> None:
         super().model_post_init(__context)
         self.starting_offset = (
@@ -113,11 +107,6 @@ class AstraLattice(FrameworkLattice):
             if "starting_rotation" in self.file_block
             else self.starting_rotation
         )
-
-        if "local_frame" in self.file_block:
-            self.local_frame = bool(self.file_block["local_frame"])
-        elif self.local_frame is None:
-            self.local_frame = abs(self.starting_rotation[2]) > 1e-9
 
         # Create a "newrun" block
         if "input" not in self.file_block:
@@ -164,7 +153,8 @@ class AstraLattice(FrameworkLattice):
         output_settings = self.file_block["output"] | self.global_settings["ASTRAsettings"]
         zstart = self.to_local(self.start_object.physical.start)[2]
         self.zstop = self.to_local(self.end_object.physical.end)[2]
-        screens = [e for e in self.deck_section.elements.elements.values() if e.hardware_class == "Diagnostic"]
+        deck = self.deck_section.elements.elements
+        screens = [deck[e.name] for e in self.astra_screens]
         if "zstart" in output_settings:
             output_settings.pop("zstart")
         self.section.astra_headers["output"] = AstraOutput(
@@ -176,11 +166,8 @@ class AstraLattice(FrameworkLattice):
             **output_settings,
         )
         # Create a "charge" block
-        if "charge" not in self.file_block:
-            self.file_block["charge"] = {}
-        if "charge" not in self.global_settings:
-            self.global_settings["charge"] = {}
-        space_charge_dict = self.file_block["charge"] | self.global_settings["charge"]
+        space_charge_dict = (self.global_settings.get("charge") or {}) | (self.file_block.get("charge") or {})
+        space_charge_dict["space_charge_mode"] = self.space_charge_mode or "False"
         charge_settings = space_charge_dict | self.global_settings["ASTRAsettings"]
         self.section.astra_headers["charge"] = AstraCharge(
             global_parameters=self.global_parameters,
@@ -204,28 +191,6 @@ class AstraLattice(FrameworkLattice):
                 **error_settings,
             )
         self.astra_headers = self.section.astra_headers
-
-    @property
-    def space_charge_mode(self) -> str:
-        """
-        Space charge mode of the &CHARGE header, e.g. "2D", "3D".
-
-        Returns
-        -------
-        str
-        """
-        return str(self.astra_headers["charge"].space_charge_mode)
-
-    @space_charge_mode.setter
-    def space_charge_mode(self, mode: str) -> None:
-        """
-        Set the space charge mode of the &CHARGE header.
-
-        Parameters
-        ----------
-        mode: str
-        """
-        self.astra_headers["charge"].space_charge_mode = str(mode)
 
     @property
     def bunch_charge(self) -> float:
@@ -275,48 +240,9 @@ class AstraLattice(FrameworkLattice):
         self._toffset = toffset
         self.astra_headers["newrun"].toffset = 1e9 * toffset
 
-    def to_local(self, point) -> np.ndarray:
-        """
-        Map a world position into the deck's frame: origin at the first element's entrance, along +z.
-
-        Parameters
-        ----------
-        point: Position | Sequence[float]
-            LAURA ``Position`` or ``(x, y, z)``
-
-        Returns
-        -------
-        np.ndarray
-            ``(x, y, z)`` in the deck's frame; unchanged if not :attr:`local_frame`
-        """
-        p = np.asarray(getattr(point, "array", point), dtype=float)
-        if not self.local_frame:
-            return p
-        physical = self.start_object.physical
-        origin = np.asarray(physical.start.array, dtype=float)
-        local = physical.rotation_matrix.T @ (p - origin)
-        return np.round(local, 9)
-
-    @property
-    def deck_section(self):
-        """
-        The section as written out; with :attr:`local_frame`, a deep copy moved into that frame.
-
-        Returns
-        -------
-        SectionLatticeTranslator
-        """
-        if not self.local_frame:
-            return self.section
-        section = self.section.model_copy(deep=True)
-        for element in section.elements.elements.values():
-            physical = getattr(element, "physical", None)
-            if physical is None or physical.middle is None:
-                continue
-            x, y, z = self.to_local(physical.middle)
-            physical.middle = Position(x=x, y=y, z=z)
-            physical.global_rotation.theta += self.starting_rotation[2]
-        return section
+    def _frame_rotation(self) -> float:
+        """ASTRA's frame turns by ``starting_rotation``, which a file block may set."""
+        return float(self.starting_rotation[2])
 
     def write(self) -> None:
         """Write :attr:`deck_section` as ASTRA input to ``<master_subdir>/<objectname>.in``."""
@@ -340,34 +266,12 @@ class AstraLattice(FrameworkLattice):
         self.astra_headers["newrun"].input_particle_definition = self.hdf5_to_astra()
         self.astra_headers["charge"].npart = len(self.global_parameters["beam"].x)
 
-    @lox.thread
-    def screen_threaded_function(
-        self,
-        objectname: str,
-        scr: DiagnosticElement,
-        cathode: bool,
-        mult: int,
-        sval: float = 0.0,
-    ) -> None:
-        """
-        Threaded :meth:`astra_to_hdf5` for one screen.
-
-        Parameters
-        ----------
-        objectname: str
-            Lattice name
-        scr: :class:`~laura.models.diagnostic.DiagnosticElement`
-            Screen
-        cathode: bool
-            Unused by :meth:`astra_to_hdf5`
-        mult: int
-            Position multiplier in ASTRA output filenames
-        sval: float
-            s of the screen [m]
-        """
-        return self.astra_to_hdf5(
-            lattice=objectname, scr=scr, cathode=cathode, mult=mult, sval=sval
-        )
+    @property
+    def astra_screens(self) -> list:
+        """The :attr:`output_elements` in the deck: ASTRA writes no screen for the others, and
+        :meth:`find_ASTRA_filename` would hand them the end of the line's beam."""
+        deck = self.section.elements.elements
+        return [e for e in self.output_elements if e.name in deck]
 
     def get_screen_scaling(self) -> int:
         """
@@ -382,7 +286,7 @@ class AstraLattice(FrameworkLattice):
         for mult in [100, 1000, 10]:
             foundscreens = [
                 self.find_astra_filename(self.objectname, e, master_run_no, mult)
-                for e in self.screens_and_bpms
+                for e in self.astra_screens
             ]
             if all(foundscreens):
                 return mult
@@ -395,15 +299,16 @@ class AstraLattice(FrameworkLattice):
         mult = self.get_screen_scaling()
         offset = self.s_offset
         self.write_s_offset()
-        for e in self.screens_and_bpms:
-            self.screen_threaded_function.scatter(
+        self.convert_outputs(
+            lambda e: self.astra_to_hdf5(
+                lattice=self.objectname,
                 scr=e,
-                objectname=self.objectname,
                 cathode=cathode,
                 mult=mult,
                 sval=offset + self.to_local(e.middle)[2],
-            )
-        self.screen_threaded_function.gather()
+            ),
+            self.astra_screens,
+        )
         endelem = Screen(
             name=self.end,
             hardware_class="Diagnostic",
@@ -493,8 +398,10 @@ class AstraLattice(FrameworkLattice):
                     )
                 ).strip('"'),
                 normalise_z=False,
+                reference_index=self._reference_index,
+                zplane=self.to_local(scr.physical.middle)[2],
             )
-            if not self.local_frame:
+            if not self.in_local_frame:
                 rbf.hdf5.rotate_beam_xz(
                     beam,
                     -1 * self.starting_rotation[2],
@@ -507,6 +414,7 @@ class AstraLattice(FrameworkLattice):
             rbf.openpmd.write_openpmd_beam_file(
                 beam,
                 self.global_parameters["master_subdir"] + "/" + hdf5_filename,
+                toffset=float(beam._beam.toffset.val),
                 )
             if self.global_parameters["delete_tracking_files"]:
                 os.remove(
@@ -604,21 +512,23 @@ class AstraLattice(FrameworkLattice):
             ASTRA beam filename
         """
         astrabeamfilename = self.astra_headers["newrun"].output_particle_definition
-        rbf.astra.write_astra_beam_file(
+        self._reference_index = rbf.astra.write_astra_beam_file(
             self.global_parameters["beam"],
             self.global_parameters["master_subdir"] + "/" + astrabeamfilename,
             normalise_z=False,
+            zplane=self.to_local(self.start_object.physical.start)[2],
         )
         return astrabeamfilename
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
         "astraLattice": "AstraLattice",
+        "frameworkLattice": "FrameworkLattice",
+        "global_error": "GlobalError",
+        "saveFile": "save_file",
         "section_header_text_ASTRA": "section_header_text_astra",
     },
 )

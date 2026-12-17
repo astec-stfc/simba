@@ -1,7 +1,7 @@
+from simba._compat import deprecated_aliases, deprecated_kwargs
 import numpy as np
 import scipy.spatial
 from numpy import linalg
-from simba._compat import deprecated_kwargs
 
 
 def get_min_vol_ellipse(P=None, tolerance=0.01):
@@ -162,15 +162,15 @@ if __name__ == "__main__":
 
     ET = EllipsoidTool()
 
-    Beam = generateGaussianBeamDistribution(n=1e3, twiss=[-5.0, 1.0, 0, 1])
-    print(("6D Volume = ", scipy.spatial.ConvexHull(Beam).volume))
-    P = np.transpose([Beam[:, 0], Beam[:, 1]])
+    beam = generateGaussianBeamDistribution(n=1e3, twiss=[-5.0, 1.0, 0, 1])
+    print(("6D Volume = ", scipy.spatial.ConvexHull(beam).volume))
+    P = np.transpose([beam[:, 0], beam[:, 1]])
 
     part = partial(scipy.spatial.ConvexHull, P)
     print((timeit.timeit(part, number=10)))
 
-    q = P
-    (center, radii, rotation, hull_p) = ET.get_min_vol_ellipse(q, 0.001)
+    Q = P
+    (center, radii, rotation, hull_p) = ET.getMinVolEllipse(Q, 0.001)
 
     cov = np.cov(np.transpose(P))
     rmsemit = np.sqrt(np.linalg.det(cov))
@@ -200,8 +200,6 @@ if __name__ == "__main__":
     plt.close(fig)
     del fig
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

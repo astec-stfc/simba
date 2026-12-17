@@ -1,10 +1,10 @@
-simba.codes.wake\_t package
+simba.codes.Wake\_T package
 ===========================
 
 Submodules
 ----------
 
-simba.codes.wake\_t.wake\_t module
+simba.codes.Wake\_T.Wake\_T module
 ----------------------------------
 
 .. automodule:: simba.codes.wake_t.wake_t

@@ -9,24 +9,40 @@ Subpackages
 
    simba.modules.beams
    simba.modules.matrices
-   simba.modules.plotting
    simba.modules.twiss
+   simba.modules.plotting
 
 Submodules
 ----------
+
+simba.modules.device_program module
+----------------------------------
+
+.. automodule:: simba.modules.device_program
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+simba.modules.math_parser module
+-------------------------------
+
+.. automodule:: simba.modules.math_parser
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+simba.modules.sdds_file module
+-----------------------------
+
+.. automodule:: simba.modules.sdds_file
+   :members:
+   :show-inheritance:
+   :undoc-members:
 
 simba.modules.constants module
 ------------------------------
 
 .. automodule:: simba.modules.constants
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.device\_program module
-------------------------------------
-
-.. automodule:: simba.modules.device_program
    :members:
    :show-inheritance:
    :undoc-members:
@@ -39,26 +55,18 @@ simba.modules.gdf\_beam module
    :show-inheritance:
    :undoc-members:
 
+simba.modules.gradients module
+------------------------------
+
+.. automodule:: simba.modules.gradients
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 simba.modules.gdf\_emit module
 ------------------------------
 
 .. automodule:: simba.modules.gdf_emit
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.math\_parser module
----------------------------------
-
-.. automodule:: simba.modules.math_parser
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-simba.modules.sdds\_file module
--------------------------------
-
-.. automodule:: simba.modules.sdds_file
    :members:
    :show-inheritance:
    :undoc-members:

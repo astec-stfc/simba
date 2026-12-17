@@ -122,8 +122,8 @@ autodoc_pydantic_model_show_validator_members = (
 
 # Only mock what this machine cannot actually import. Mocking a module that *is*
 # installed is not free: a mocked ``pydantic`` makes ``BaseModel`` a stub, so every
-# LAURA model fails to build and autodoc then drops the whole of ``simba.framework``,
-# ``framework_elements``, ``framework_objects`` and most of ``simba.codes``.
+# LAURA model fails to build and autodoc then drops the whole of ``simba.Framework``,
+# ``Framework_elements``, ``Framework_objects`` and most of ``simba.Codes``.
 _optional_imports = [
     "pydantic",
     "ocelot",

@@ -11,13 +11,15 @@ Classes:
     - :class:`~simba.framework_objects.Chicane`: a 4-dipole bunch compressor chicane.
     - :class:`~simba.framework_objects.GetGrids`: number of space-charge grids for a number of particles.
 """
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases, deprecated_kwargs
 
-from simba._compat import DeprecatedMethodAliases, deprecated_kwargs
 import math
 import os
-import re
 import subprocess
-from warnings import warn
+from warnings import warn, catch_warnings, simplefilter
+import shutil
+import tempfile
+from functools import reduce
 import stat
 import yaml
 from copy import deepcopy
@@ -33,6 +35,8 @@ from laura.models.magnetic import brho as laura_brho
 from laura.models.physical import Position
 from laura.models.element import PhysicalBaseElement, Quadrupole, Sextupole, Octupole
 from laura.translator.converters.section import SectionLatticeTranslator
+from laura.translator.converters.base import wake_weight  # one rule for LAURA's codes and SIMBA's
+from laura.utils.rotation_matrix import euler_angles_to_rotation_matrix
 
 from . import exceptions
 from .modules.device_program import DeviceProgram
@@ -45,8 +49,10 @@ from .modules.energy_ramp import (
 )
 from .modules.math_parser import MathParser
 from .framework_settings import FrameworkSettings
-from .framework_helper_functions import expand_substitution
+from .framework_helper_functions import convert_outputs, expand_substitution, set_deep_attr
 from .modules import beams as rbf
+from .modules.gradients import lab_array, lab_coordinates, saved_tangent, write_gradients
+from .modules.units import UnitValue
 from .codes import executables as exes
 from .modules import constants
 from .modules.constants import speed_of_light
@@ -64,8 +70,10 @@ from pydantic import (
     Field,
 )
 from typing import (
+    Callable,
     ClassVar,
     Dict,
+    Iterable,
     List,
     Any,
     Set,
@@ -101,10 +109,7 @@ with open(
 
 class RunSetup(DeprecatedMethodAliases):
     """Settings for multi-run simulations such as error studies or parameter scans."""
-
     _DEPRECATED_METHOD_ALIASES = {
-        "elementErrors": "element_errors",
-        "elementScan": "element_scan",
         "loadElementErrors": "load_element_errors",
         "setElementScan": "set_element_scan",
         "setNRuns": "set_n_runs",
@@ -116,7 +121,7 @@ class RunSetup(DeprecatedMethodAliases):
         self.seed = 0
 
         self.element_errors = None
-        self.element_scan = None
+        self.elementScan = None
 
     def set_n_runs(self, nruns: int | float) -> None:
         """
@@ -136,7 +141,7 @@ class RunSetup(DeprecatedMethodAliases):
             self.nruns = int(nruns)
         else:
             raise TypeError(
-                "Argument nruns passed to RunSetup instance must be an integer"
+                "Argument nruns passed to runSetup instance must be an integer"
             )
 
     def set_seed_value(self, seed: int | float) -> None:
@@ -156,11 +161,11 @@ class RunSetup(DeprecatedMethodAliases):
         if isinstance(seed, (int, float)):
             self.seed = int(seed)
         else:
-            raise TypeError("Argument seed passed to RunSetup must be an integer")
+            raise TypeError("Argument seed passed to runSetup must be an integer")
 
     def load_element_errors(self, file: str | dict) -> None:
         """
-        Load element error definitions (and optional ``nruns`` and ``seed``) into ``element_errors``.
+        Load element error definitions (and optional ``nruns`` and ``seed``) into ``elementErrors``.
 
         Parameters
         ----------
@@ -180,7 +185,7 @@ class RunSetup(DeprecatedMethodAliases):
         if error_setup is not None and "elements" in list(error_setup.keys()):
             # assign the element error definitions
             self.element_errors = error_setup["elements"]
-            self.element_scan = None
+            self.elementScan = None
 
             # set the number of runs and random number seed, if available
             if "nruns" in error_setup:
@@ -225,10 +230,10 @@ class RunSetup(DeprecatedMethodAliases):
 
         if not isinstance(multiplicative, bool):
             raise ValueError(
-                "Argument multiplicative passed to RunSetup.set_element_scan must be a boolean"
+                "Argument multiplicative passed to runSetup.setElementScan must be a boolean"
             )
 
-        self.element_scan = {
+        self.elementScan = {
             "name": name,
             "item": item,
             "min": minval,
@@ -240,7 +245,6 @@ class RunSetup(DeprecatedMethodAliases):
 
 class FrameworkObject(DeprecatedMethodAliases, BaseModel):
     """Base class for code commands, whose allowed keywords come from the command and element keyword files."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "change_Parameter": "change_parameter",
     }
@@ -350,13 +354,17 @@ class FrameworkObject(DeprecatedMethodAliases, BaseModel):
         return string
 
 
+def _charged_species(carried: dict | None) -> list:
+    """Names of the charged species in a ``{species: beam}`` dict."""
+    return [name for name, b in (carried or {}).items() if rbf.SPECIES[b.species][1] != 0]
+
+
 class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     """
     A line of elements and groups tracked by one code: writing, running and post-processing it.
 
     See :ref:`getting-started` and :ref:`loading-a-lattice`.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "allElements": "all_elements",
         "createDrifts": "create_drifts",
@@ -371,6 +379,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         "getSNames": "get_s_names",
         "getSNamesElems": "get_s_names_elems",
         "getSValues": "get_s_values",
+        "getZAtS": "get_z_at_s",
         "getZNamesElems": "get_z_names_elems",
         "getZValues": "get_z_values",
         "globalSettings": "global_settings",
@@ -397,7 +406,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     """Same as :attr:`name`."""
 
     objecttype: str = ""
-    """Lattice class name, e.g. ``ElegantLattice``."""
+    """Lattice class name, e.g. ``elegantLattice``."""
 
     file_block: Dict
     """This line's ``files:`` entry: input, output and tracking settings."""
@@ -434,11 +443,11 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     allow_negative_drifts: bool = False
     """Allow negative drifts in the lattice."""
 
-    _lsc_enable: bool = False
-    """Enable LSC drifts; off by default, as in LAURA, so every code models the same physics."""
+    _lsc_enable: bool | None = None
+    """LSC for the whole line, if the settings file says; None leaves it to the elements (see :attr:`lsc_enable`)."""
 
-    _csr_enable: bool = True
-    """Enable CSR drifts."""
+    _csr_enable: bool | None = None
+    """CSR for the whole line, if the settings file says; None leaves it to the elements (see :attr:`csr_enable`)."""
 
     _wakefield_enable: bool = True
     """Enable structure wakefields."""
@@ -483,6 +492,10 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     ref_idx: int | None = None
     """Index of the incoming beam's reference particle; see :meth:`load_input_beam`."""
 
+    incoming_tangents: Dict | None = None
+    """``parameters``, ``values`` and the (n, 6, P) ``tangent`` an upstream line left with
+    the input beam file; see :meth:`check_incoming_tangents`."""
+
     native_time: ClassVar[tuple[str, str]] = ("t", "s")
     """The code's own longitudinal time coordinate, as ``(name, units)``; see :meth:`native_time_scale`."""
 
@@ -495,17 +508,27 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     _input_particle: dict | None = None
     """The incoming reference particle's ``t`` and ``z``, if any; see :attr:`reference_t0`."""
 
+    _input_shift: np.ndarray | None = None
+    """(n, 6) nudge to the input beam's lab coordinates; see :meth:`finite_difference_tangents`."""
+
     _section: SectionLatticeTranslator = None
     """LAURA section translator."""
 
     _start_s: float = None
     """Cached s at the start of the lattice; see :attr:`start_s`."""
 
-    remote_setup: Dict = {}
-    """Settings for running executables remotely."""
+    reference_start: tuple | None = None
+    """(t, s, p) of the input beam's reference, so codes that track relative to it can
+    write absolute times; see :func:`~simba.framework_helper_functions.reference_clock`."""
+
+    remote_setup: Dict = Field({}, repr=False)
+    """Settings for running executables remotely; holds the SSH password."""
 
     files: List = []
     """Files needed to run the lattice."""
+
+    verbose: bool = True
+    """Flag to display verbose output (debug messages, warnings, etc.)."""
 
     code: str = None
     """Code to run the lattice."""
@@ -533,8 +556,29 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     radiates_by_default: ClassVar[bool] = False
     """Whether this code radiates unasked."""
 
+    merges_carried_species: ClassVar[bool] = False
+    """Whether a species carried past this line is merged into one the code made itself (BDSIM's photons),
+    rather than skipped because the code already tracked it."""
+
     supports_radiation: ClassVar[bool] = False
     """Whether simba can switch radiation on for this code; see :meth:`check_radiation_supported`."""
+
+    supports_csr: ClassVar[bool] = False
+    """Whether simba can switch CSR on for this code; see :meth:`check_collective_supported`."""
+
+    supports_lsc: ClassVar[bool] = False
+    """Whether simba can switch LSC on for this code; see :meth:`check_collective_supported`."""
+
+    supports_laser_modulation: ClassVar[bool] = False
+    """Whether this code applies a wiggler's laser (a laser heater); 
+    see :meth:`check_laser_modulation_supported`."""
+
+    supports_laser_time_profile: ClassVar[bool] = False
+    """Whether this code takes a laser's time profile (``laser.field_definition``); 
+    see :meth:`check_laser_modulation_supported`."""
+
+    space_charge_modes_off: ClassVar[tuple] = ("", "false", "none", "0", "off", "no")
+    """``charge: space_charge_mode`` values that mean no space charge; see :attr:`space_charge_mode`."""
 
     supports_programs: ClassVar[bool] = False
     """Whether this code can vary an element from turn to turn; see :class:`~simba.modules.device_program.DeviceProgram`."""
@@ -542,8 +586,18 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     supports_ramp: ClassVar[bool] = False
     """Whether this code can track an energy ramp; see :class:`~simba.modules.energy_ramp.EnergyRamp`."""
 
+    supports_gradients: ClassVar[bool] = False
+    """Whether this code can differentiate its tracking; see :attr:`gradient_parameters`."""
+
     electrons_only: ClassVar[bool] = False
     """Whether this code tracks only electrons; other beams are refused by :meth:`check_species`."""
+
+    tracks_multiple_species: ClassVar[bool] = False
+    """Whether this code tracks several charged species in one run.
+
+    If so, :meth:`load_input_beam` merges the input's other charged species into the
+    tracked beam (:meth:`~simba.modules.beams.Beam.absorb`), and the openPMD writer
+    splits them out again. If not, :meth:`check_other_species` refuses them."""
 
     native_rf: ClassVar[str | None] = None
     """How this code's cavities keep time left to themselves, ``fixed`` or ``synchronous``.
@@ -597,6 +651,11 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     program_attributes: ClassVar[dict] = {}
     """``(horizontal, vertical)`` attribute an unqualified program sets, per code element type; see :meth:`program_attribute`."""
 
+    local_frame: bool | None = None
+    """Write the deck in the lattice's own frame (see :meth:`to_local`) rather than world
+    coordinates, for codes that place elements by position. None means
+    on when the line starts rotated; ``local_frame`` in the file block sets it."""
+
     def model_post_init(self, __context):
         for key, value in list(self.element_objects.items()):
             setattr(self, key, value)
@@ -618,17 +677,87 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             self.file_block.update({"input": {}})
         if "tw_focusing" in self.file_block:
             self._tw_focusing = bool(self.file_block["tw_focusing"])
+        if "local_frame" in self.file_block:
+            self.local_frame = bool(self.file_block["local_frame"])
         self._apply_collective_settings()
         self.global_settings = self.settings["global"]
         self.update_groups()
 
     def __setattr__(self, name, value):
+        name = self._renamed(name)
         if name in FrameworkLattice.model_fields or name in self.__private_attributes__:
             return super().__setattr__(name, value)
         object.__setattr__(self, name, value)
 
+    def _frame_rotation(self) -> float:
+        """Rotation about y [rad] that takes world directions into the deck's frame."""
+        return -float(self.start_object.physical.global_rotation.theta)
+
+    @property
+    def in_local_frame(self) -> bool:
+        """Whether the deck is written in the local frame: :attr:`local_frame`, else whether the line starts rotated."""
+        if self.local_frame is not None:
+            return self.local_frame
+        return abs(self._frame_rotation()) > 1e-9
+
+    def to_local(self, point) -> np.ndarray:
+        """
+        Map a world position into the deck's frame: origin at the first element's entrance, along +z.
+
+        Parameters
+        ----------
+        point: Position | Sequence[float]
+            LAURA ``Position`` or ``(x, y, z)``
+
+        Returns
+        -------
+        np.ndarray
+            ``(x, y, z)`` in the deck's frame; unchanged if not :attr:`in_local_frame`
+        """
+        p = np.asarray(getattr(point, "array", point), dtype=float)
+        if not self.in_local_frame:
+            return p
+        physical = self.start_object.physical
+        origin = np.asarray(physical.start.array, dtype=float)
+        local = physical.rotation_matrix.T @ (p - origin)
+        return np.round(local, 9)
+
+    def local_z(self, point) -> float:
+        """z of a world position in the deck's frame (see :meth:`to_local`)."""
+        return float(self.to_local(point)[2])
+
+    @property
+    def deck_section(self) -> SectionLatticeTranslator:
+        """
+        The section as written out; in the local frame, a deep copy moved into it.
+
+        Returns
+        -------
+        SectionLatticeTranslator
+        """
+        if not self.in_local_frame:
+            return self.section
+        section = self.section.model_copy(deep=True)
+        for element in section.elements.elements.values():
+            physical = getattr(element, "physical", None)
+            if physical is None or physical.middle is None:
+                continue
+            x, y, z = self.to_local(physical.middle)
+            # a rigid move keeps s (OPAL places by it); unguarded, LAURA re-projects it onto the world trajectory
+            physical._syncing = True
+            physical.middle = Position(x=x, y=y, z=z)
+            physical._syncing = False
+            physical.global_rotation.theta += self._frame_rotation()
+        return section
+
     def _apply_collective_settings(self) -> None:
-        """Take ``csr_enable`` / ``lsc_enable`` from this line's settings block; a ring defaults CSR off."""
+        """
+        Take ``csr_enable`` / ``lsc_enable`` / ``csr_bins`` from this line's settings block.
+
+        A stated flag overrides every element; unstated, each element keeps its own
+        LAURA setting. A ring defaults CSR off. ``csr_bins``, from here or the LAURA
+        section's ``number_of_bins``, is put on every element so all codes bin alike.
+        """
         if self.file_block.get("csr_enable") is None and (
             self.closed_geometry or self.periodic
         ):
@@ -637,6 +766,11 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             stated = self.file_block.get(flag)
             if stated is not None:
                 setattr(self, flag, bool(stated))
+        bins = self.file_block.get("csr_bins")
+        if bins is None:
+            bins = getattr(self._machine_space_charge(), "number_of_bins", None)
+        if bins is not None:
+            self.csr_bins = int(bins)
 
     def _apply_radiation_to_section(self) -> None:
         """Push :attr:`radiation` onto LAURA's ``sr_enable``/``isr_enable``."""
@@ -657,8 +791,17 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     @property
     def csr_enable(self) -> bool:
-        """Enable CSR, on the section and every element."""
-        return self._csr_enable
+        """
+        Whether this line models CSR: as set for the line, else whether any dipole asks for it.
+
+        Setting it puts it on the section and every element.
+        """
+        if self._csr_enable is not None:
+            return self._csr_enable
+        return any(
+            getattr(getattr(d, "simulation", None), "csr_enable", False)
+            for d in self.dipoles
+        )
 
     @csr_enable.setter
     def csr_enable(self, csr: bool) -> None:
@@ -674,11 +817,17 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     @property
     def csr_bins(self) -> int:
-        """Number of CSR bins; 20 unless set here or on the machine section."""
+        """
+        Number of CSR bins: as set for the line (or the LAURA section's ``number_of_bins``),
+        else the most any dipole asks for, else 20.
+        """
         if self._csr_bins is not None:
             return self._csr_bins
-        stated = getattr(self._machine_space_charge(), "number_of_bins", None)
-        return 20 if stated is None else stated
+        bins = [
+            getattr(getattr(d, "simulation", None), "csr_bins", None)
+            for d in self.dipoles
+        ]
+        return max((b for b in bins if b), default=20)
 
     @csr_bins.setter
     def csr_bins(self, csr: int) -> None:
@@ -693,8 +842,12 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     @property
     def lsc_enable(self) -> bool:
-        """Enable LSC, on the section and every element."""
-        return self._lsc_enable
+        """
+        Whether this line models LSC: as set for the line, else whether any element asks for it.
+
+        Setting it puts it on the section and every element.
+        """
+        return self.lsc_in_use if self._lsc_enable is None else self._lsc_enable
 
     @lsc_enable.setter
     def lsc_enable(self, lsc: bool) -> None:
@@ -890,6 +1043,59 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             self.codes_that_can("supports_radiation"),
         ))
 
+    def check_collective_supported(self) -> None:
+        """Warn when this line asks for CSR (with a bend in it) or LSC and simba has no switch for them in this code."""
+        asked = [
+            ("CSR", "supports_csr", self.csr_enable and bool(self.dipoles)),
+            ("LSC", "supports_lsc", self.lsc_enable),
+        ]
+        for effect, flag, on in asked:
+            if on and not getattr(self, flag):
+                warn(exceptions.CollectiveUnsupportedWarning(
+                    self.objectname, self.code, effect, self.codes_that_can(flag)
+                ))
+
+    def check_laser_modulation_supported(self) -> None:
+        """Warn when a wiggler carries a laser and this code ignores it, or ignores its time profile."""
+        heaters = [
+            w for w in self.get_element_type("wiggler")
+            if getattr(w, "laser", None) is not None and (w.laser.pulse_energy or 0) > 0
+        ]
+        if heaters and not self.supports_laser_modulation:
+            warn(exceptions.LaserModulationUnsupportedWarning(
+                self.objectname, self.code, [w.name for w in heaters],
+                self.codes_that_can("supports_laser_modulation"),
+            ))
+            return
+        profiled = [w.name for w in heaters if w.laser.field_definition is not None]
+        if profiled and not self.supports_laser_time_profile:
+            warn(exceptions.LaserTimeProfileUnsupportedWarning(
+                self.objectname, self.code, profiled, self.codes_that_can("supports_laser_time_profile")
+            ))
+
+    @property
+    def space_charge_mode(self) -> str:
+        """
+        ``charge: space_charge_mode`` from this line's settings block, else from the ``global`` one.
+
+        Lower-cased; ``""`` if neither says, or it says off (:attr:`space_charge_modes_off`)::
+
+            global:
+              charge: {space_charge_mode: 3d}
+            files:
+              L01: {charge: {space_charge_mode: off}}  # wins for L01
+        """
+        for block in (self.file_block, self.global_settings):
+            mode = ((block or {}).get("charge") or {}).get("space_charge_mode")
+            if mode is not None:
+                mode = str(mode).strip().lower()
+                return "" if mode in self.space_charge_modes_off else mode
+        return ""
+
+    @space_charge_mode.setter
+    def space_charge_mode(self, mode: str) -> None:
+        self.file_block.setdefault("charge", {})["space_charge_mode"] = mode
+
     @property
     def write_turns(self) -> bool:
         """
@@ -956,6 +1162,247 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             self.objectname, self.code, [p.element for p in self.programs],
             self.codes_that_can("supports_programs"),
         ))
+
+    @property
+    def gradient_parameters(self) -> list:
+        """
+        The ``ELEMENT:keyword`` entries of ``global: gradients: parameters`` whose element is in this line::
+
+            global:
+              gradients:
+                parameters: [QUAD1F:k1l, CAV1:phase]
+        """
+        gradients = self.settings["global"].get("gradients") or {}
+        return [p for p in gradients.get("parameters") or [] if p.split(":")[0] in self.elements]
+
+    @property
+    def finite_difference_step(self) -> float | None:
+        """
+        The relative step of :meth:`finite_difference_tangents`, from the file block, or None when off::
+
+            gradients:
+              finite_difference: true     # or {step: 1.0e-3}; the default step is 1e-4
+        """
+        stated = (self.file_block.get("gradients") or {}).get("finite_difference")
+        if not stated:
+            return None
+        return 1e-4 if stated is True else float(stated["step"])
+
+    @property
+    def carries_gradients(self) -> bool:
+        """This code differentiates its tracking, or this line asks for :meth:`finite_difference_tangents`."""
+        return self.supports_gradients or self.finite_difference_step is not None
+
+    def check_gradients_supported(self) -> None:
+        """Warn when gradients were asked for in this line and it cannot carry them."""
+        if not self.gradient_parameters or self.carries_gradients:
+            return
+        warn(exceptions.GradientsUnsupportedWarning(
+            self.objectname, self.code, self.gradient_parameters,
+            self.codes_that_can("supports_gradients"),
+        ))
+
+    def check_incoming_tangents(self, n_particles: int) -> None:
+        """
+        Drop :attr:`incoming_tangents`, with a warning, where this code cannot carry them on,
+        and refuse the input steps they cannot follow.
+
+        Parameters
+        ----------
+        n_particles: int
+            Particles in the input beam file, which the tangents must match row for row.
+
+        Raises
+        ------
+        :class:`~simba.exceptions.GradientChainError`
+            On sampling, rematching, or a tangent that does not match the beam.
+        """
+        if self.incoming_tangents is None:
+            return
+        if not self.carries_gradients:
+            warn(exceptions.GradientsUnsupportedWarning(
+                self.objectname, self.code, self.incoming_tangents["parameters"],
+                self.codes_that_can("supports_gradients"),
+            ))
+            self.incoming_tangents = None
+            return
+        if int(self.sample_interval) > 1:
+            raise exceptions.GradientChainError(self.objectname, "it samples the beam (sample_interval)")
+        if any(v for plane in self.initial_twiss.values() for v in plane.values()):
+            raise exceptions.GradientChainError(self.objectname, "it rematches the beam to input: twiss")
+        if len(self.incoming_tangents["tangent"]) != n_particles:
+            raise exceptions.GradientChainError(
+                self.objectname,
+                f"its {n_particles} particles do not match the {len(self.incoming_tangents['tangent'])} "
+                "the tangents were computed for",
+            )
+
+    def resume_tangents(self, filepath: str, values: dict, upstream: list) -> Dict | None:
+        """
+        The tangent saved with the input beam by the run that wrote it, for the first line
+        :meth:`~simba.framework.Framework.track` runs; see :func:`~simba.modules.gradients.saved_tangent`.
+
+        Parameters
+        ----------
+        filepath: str
+            The input beam file.
+        values: dict
+            ``ELEMENT:keyword`` -> value now, for every gradient parameter in the machine.
+        upstream: list
+            The gradient parameters in the lines that feed this one, which the saved tangent should carry.
+
+        Warns
+        -----
+        :class:`~simba.exceptions.GradientsNotResumedWarning`
+            If the saved tangent lacks some of ``upstream``, or there is none.
+        :class:`~simba.exceptions.StaleGradientsWarning`
+            If the beam was tracked with other values.
+        """
+        saved = saved_tangent(filepath)
+        missing = [p for p in upstream if saved is None or p not in saved["parameters"]]
+        if missing:
+            warn(exceptions.GradientsNotResumedWarning(self.objectname, saved and saved["file"], missing))
+        if saved is None:
+            return None
+        changed = {
+            p: (old, values[p]) for p, old in zip(saved["parameters"], saved["values"])
+            if p in values and not np.isclose(old, values[p], rtol=1e-12, atol=0)
+        }
+        if changed:
+            warn(exceptions.StaleGradientsWarning(self.objectname, saved["file"], changed))
+        return saved
+
+    def finite_difference_tangents(self) -> None:
+        """
+        Carry gradients through a code that cannot differentiate (:attr:`finite_difference_step`),
+        by re-running the line in a scratch directory nudged either side along each column:
+        every input particle along its :attr:`incoming_tangents` for an upstream parameter, the
+        parameter itself for one of this line's :attr:`gradient_parameters`.
+
+        Each pair of runs gives its column at every beam file the line writes and along its
+        Twiss, through a reference that follows the beam and through collective effects, so
+        long as the code's output is smooth. With the real run in the middle, each pair is also
+        checked for a jump or kink: the second difference must be small next to the first.
+
+        The tangents at each beam file go on to the line that reads it
+        next, and with the Twiss ones to ``<line>_gradients.<code>.hdf5``.
+
+        Raises
+        ------
+        :class:`~simba.exceptions.GradientChainError`
+            If a run loses particles or changes its Twiss sampling, or the line tracks more
+            than one turn.
+
+        Warns
+        -----
+        :class:`~simba.exceptions.GradientNotSmoothWarning`
+            For each column whose output is not smooth at this step.
+        """
+        from .modules import twiss as rtf
+        step = self.finite_difference_step
+        local = self.gradient_parameters
+        if step is None or self.supports_gradients or not (local or self.incoming_tangents):
+            return
+        if self.turns > 1:
+            raise exceptions.GradientChainError(self.objectname, "finite differences follow only one turn")
+        subdir = self.global_parameters["master_subdir"]
+        names = [e.name for e in self.screens_and_markers_and_bpms if e.name not in (self.start, self.end)]
+        names = [name for name in names + [self.end] if os.path.isfile(self.output_beam_file(name))]
+
+        def outputs(line, directory):
+            beams = {name: self.lab_particles(line.output_beam_file(name)) for name in names}
+            twiss = rtf.load_directory(directory, preglob=line.objectname)
+            twiss = {k: np.asarray(v.val) for k, v in dict(twiss).items() if isinstance(v, rtf.TwissParameter)}
+            twiss = {k: v for k, v in twiss.items() if len(v) and v.dtype.kind in "fi"}
+            return beams, twiss, {k: twiss.pop(k, np.array([])) for k in ("s", "z")}
+
+        *real, grid = outputs(self, subdir)
+        scratch = tempfile.mkdtemp(dir=subdir)
+
+        def rerun(shift=None, parameter=None, value=None):
+            line = deepcopy(self)
+            line.global_parameters["master_subdir"] = scratch
+            line.global_parameters["tangents"] = {}
+            line.set_prefix(self.prefix)
+            line._input_shift = shift
+            if parameter is not None:
+                name, key = parameter.split(":")
+                set_deep_attr(line.elements[name], key, value)
+            with catch_warnings():
+                simplefilter("ignore")  # the real run has warned already
+                line.pre_process()
+                line.write()
+                line.run()
+                line.post_process()
+            beams, twiss, sampling = outputs(line, scratch)
+            if any(len(beams[name]) != len(real[0][name]) for name in names):
+                raise exceptions.GradientChainError(self.objectname, "it loses particles")
+            if np.shape(sampling["s"]) != np.shape(grid["s"]):
+                raise exceptions.GradientChainError(self.objectname, "its Twiss sampling moves")
+            return beams, twiss
+
+        def derivative(h, column, **plus_minus):
+            plus, minus = (rerun(**{k: v[i] for k, v in plus_minus.items()}) for i in (0, 1))
+            rough = [
+                k for p, m, r in zip(plus, minus, real) for k in p
+                # smooth: f(h) - 2 f(0) + f(-h) ~ f'' h^2, well below f(h) - f(-h) ~ 2 f' h;
+                # the floor is round-off in values this large
+                if np.any(np.abs(p[k] - 2 * r[k] + m[k]).max(0)
+                          > 1e-2 * np.abs(p[k] - m[k]).max(0) + 1e-9 * np.abs(r[k]).max(0))
+            ]
+            if rough:
+                warn(exceptions.GradientNotSmoothWarning(self.objectname, column, rough))
+            return [{k: (p[k] - m[k]) / (2 * h) for k in p} for p, m in zip(plus, minus)]
+
+        try:
+            columns = []
+            if self.incoming_tangents is not None:
+                spread = np.std(self.lab_particles(
+                    self.read_input_file(self.prefix, self.input_particle_definition, read_file=False)
+                ), axis=0)
+                for column, direction in zip(
+                    self.incoming_tangents["parameters"], np.moveaxis(self.incoming_tangents["tangent"], -1, 0)
+                ):
+                    # the largest nudge is step times its coordinate's spread
+                    scale = np.max(np.abs(direction) / spread)
+                    h = step / scale if scale else 1.0
+                    columns.append(derivative(h, column, shift=(h * direction, -h * direction)))
+            values = []
+            for parameter in local:
+                name, key = parameter.split(":")
+                value = float(reduce(getattr, key.split("."), self.elements[name]))
+                h = step * max(abs(value), 1.0)
+                values.append(value)
+                columns.append(derivative(h, parameter, parameter=(parameter, parameter), value=(value + h, value - h)))
+        finally:
+            shutil.rmtree(scratch)
+        beams, twiss = ({k: np.stack([c[i][k] for c in columns], -1) for k in columns[0][i]} for i in (0, 1))
+        incoming = self.incoming_tangents or {"parameters": [], "values": []}
+        parameters = list(incoming["parameters"]) + local
+        values = list(incoming["values"]) + values
+        for name in names:
+            # for the line that reads this file next; see check_incoming_tangents
+            self.global_parameters.get("tangents", {})[os.path.abspath(self.output_beam_file(name))] = {
+                "parameters": parameters, "values": values, "tangent": beams[name],
+            }
+        write_gradients(
+            f"{subdir}/{self.objectname}_gradients.{self.code}.hdf5",
+            parameters,
+            values,
+            {**twiss, **grid},
+            {self.output_basename(name): beams[name] for name in names},
+            code=self.code,
+            lattice=self.objectname,
+            coordinates=list(lab_coordinates),
+            method="finite_difference",
+        )
+
+    @staticmethod
+    def lab_particles(filename: str) -> np.ndarray:
+        """An openPMD beam file's particles as an (n, 6) array of :data:`~simba.modules.gradients.lab_coordinates`."""
+        beam = rbf.Beam()
+        rbf.openpmd.read_openpmd_beam_file(beam, filename)
+        return lab_array(beam)
 
     def check_programs_fit(self) -> None:
         """Warn about knots past the last turn, or a non-zero last knot held for the rest of the run."""
@@ -1026,8 +1473,10 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     @property
     def rest_energy(self) -> float:
-        """The beam's rest energy in eV."""
+        """The beam's rest energy in eV; for a beam of several species, the tracked (primary) one's."""
         beam = (self.global_parameters or {}).get("beam")
+        if beam is not None and getattr(beam, "is_mixed", False):
+            return rbf.SPECIES[beam.species][0] * constants.speed_of_light**2 / constants.elementary_charge
         for name, scale in (
             ("particle_rest_energy_eV", 1.0),
             ("particle_mass", constants.speed_of_light**2 / constants.elementary_charge),
@@ -1040,8 +1489,10 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     @property
     def reference_charge(self) -> int:
-        """The tracked species' charge, in units of e."""
+        """The tracked species' charge, in units of e; for a beam of several species, the primary one's."""
         beam = (self.global_parameters or {}).get("beam")
+        if beam is not None and getattr(beam, "is_mixed", False):
+            return rbf.SPECIES[beam.species][1]
         charge = getattr(getattr(beam, "particle_charge", None), "val", None)
         if charge is not None and np.size(charge):
             sign = int(np.sign(np.mean(charge)))
@@ -1055,13 +1506,18 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     def check_species(self) -> None:
         """
-        Refuse a beam if :attr:`electrons_only`.
+        Refuse a neutral beam, and anything but electrons if :attr:`electrons_only`.
 
         Raises
         ------
+        :class:`~simba.exceptions.NeutralSpeciesError`
+            If the tracked species has no charge (photons, chosen by ``input: species``).
         :class:`~simba.exceptions.WrongSpeciesError`
             If the beam's rest energy or charge is not an electron's.
         """
+        species = self.global_parameters["beam"].species
+        if rbf.SPECIES.get(species, (None, 1))[1] == 0:
+            raise exceptions.NeutralSpeciesError(self.objectname, self.code, species)
         if not self.electrons_only:
             return
         electron = constants.m_e * constants.speed_of_light**2 / constants.elementary_charge
@@ -1069,6 +1525,54 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             raise exceptions.WrongSpeciesError(
                 self.objectname, self.code, self.rest_energy, self.reference_charge
             )
+
+    def check_other_species(self) -> None:
+        """
+        Decide what happens to the other charged species in the input.
+
+        * ``input: species`` set: only that one is tracked, and the other charged
+          species are dropped (:class:`~simba.exceptions.SpeciesDroppedWarning`).
+        * otherwise, if :attr:`tracks_multiple_species`: they are kept, to be merged
+          into the tracked beam by :meth:`merge_other_species`.
+        * otherwise: refused, because carrying them through untracked
+          (:meth:`carry_other_species`) is fine for photons, but charged particles
+          would have been steered by the magnets.
+
+        Raises
+        ------
+        :class:`~simba.exceptions.MultipleSpeciesError`
+            In the last case.
+        """
+        charged = _charged_species(getattr(self, "_carried_species", None))
+        if not charged:
+            return
+        tracked = self.global_parameters["beam"].species
+        if (self.file_block.get("input") or {}).get("species") is not None:
+            warn(exceptions.SpeciesDroppedWarning(self.objectname, tracked, charged))
+            self._carried_species = {
+                n: b for n, b in self._carried_species.items() if n not in charged
+            }
+        elif not self.tracks_multiple_species:
+            raise exceptions.MultipleSpeciesError(self.objectname, self.code, tracked, charged)
+
+    def merge_other_species(self) -> list:
+        """
+        Merge the carried charged species into the tracked beam, for a code that
+        :attr:`tracks_multiple_species`; they then leave the carried set.
+
+        Returns
+        -------
+        list
+            The species merged.
+        """
+        carried = getattr(self, "_carried_species", None)
+        charged = _charged_species(carried) if self.tracks_multiple_species else []
+        if not charged:
+            return []
+        beam = self.global_parameters["beam"]
+        beam.absorb([self._carried_species[n] for n in charged])
+        self._carried_species = {n: b for n, b in self._carried_species.items() if n not in charged}
+        return charged
 
     def ramp_p0c(self, turn: int) -> float | None:
         """
@@ -1163,6 +1667,24 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             return self._input_reference[coord]
         beam = self.global_parameters["beam"]
         return float(np.mean(getattr(beam, coord).val))
+
+    @property
+    def plasma_box_origin(self) -> float:
+        """
+        Lattice ``z`` placed at the origin of a co-moving plasma-code box
+        (Wake-T ``xi = 0``, FBPIC ``z = 0``), which plasma and laser positions
+        are given relative to.
+
+        The incoming beam's reference particle if it has one; otherwise its
+        charge-weighted mean ``z``, so a light bunch carried by many
+        macroparticles (electrons injected in an earlier stage, say) does not
+        drag the box away from the driver.
+        """
+        if self._input_particle is not None:
+            return self._input_particle["z"]
+        beam = self.global_parameters["beam"]
+        charge = np.abs(np.asarray(beam.particles.charge.val, dtype=float))
+        return float(np.average(np.asarray(beam.z.val, dtype=float), weights=charge))
 
     @property
     def design_p0c(self) -> float | None:
@@ -1642,7 +2164,8 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             warn(exceptions.OffDesignEnergyWarning(self.objectname, design, entering))
 
     def check_ramp_beam(self) -> None:
-        """Warn if the input beam is off the ramp's start, or the RF is too weak to follow it."""
+        """Warn if the input beam is off the ramp's start, the RF is too weak to follow it,
+        or, with ``rf: follow``, a cavity is off a whole harmonic at injection."""
         if not self.ramped:
             return
         ramp = self.ramp
@@ -1654,6 +2177,13 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         entering = self._input_mean("cp")
         if entering and abs(start / entering - 1) > 1e-3:
             warn(exceptions.OffRampWarning(self.objectname, start, entering))
+        if self.rf_mode == "follow":
+            beta = start / np.hypot(start, rest_energy)
+            period = self.passes_per_turn * self.pass_length / (beta * speed_of_light)
+        for name, element in self.live_cavities().items() if self.rf_mode == "follow" else ():
+            harmonic = float(element.cavity.frequency) * period
+            if abs(harmonic - round(harmonic)) > 1e-4:  # 0.036 degrees a turn
+                warn(exceptions.OffHarmonicWarning(self.objectname, name, harmonic))
         needed = float(np.max(np.abs(ramp.energy_gain_per_turn(self.turns, rest_energy))))
         if not needed:
             return
@@ -2072,7 +2602,8 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
                 continue
             try:
                 total += float(magnetic.KnL(0))
-            except (TypeError, ValueError, KeyError):
+            # a solenoid's magnet has no KnL
+            except (AttributeError, TypeError, ValueError, KeyError):
                 continue
         return total
 
@@ -2125,16 +2656,18 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         newbeam = deepcopy(bm)
         nb = newbeam._beam
         idx = slice(None, None, interval)
-        for key in ["x", "y", "z", "t", "px", "py", "pz", "nmacro", "status",
-                    "particle_mass", "particle_rest_energy",
-                    "particle_rest_energy_eV", "particle_charge"]:
-            if hasattr(nb, key) and getattr(nb, key) is not None:
-                val = getattr(nb, key)
-                try:
-                    setattr(nb, key, UnitValue(np.array(val.val)[idx], units=val.units))
-                except Exception:
-                    pass
-        nb.set_total_charge(np.sum(np.array(bm.charge.val)))
+        n = len(bm.x)
+        for key in type(nb).model_fields:
+            val = getattr(nb, key, None)
+            if key in ("charge", "offset") or val is None:
+                continue
+            arr = np.asarray(getattr(val, "val", val))
+            if arr.ndim == 1 and len(arr) == n:
+                setattr(nb, key, UnitValue(arr[idx], units=val.units) if isinstance(val, UnitValue) else arr[idx])
+        charge = np.array(bm.charge.val)
+        kept = charge[idx]
+        nb.charge = UnitValue(kept * (np.sum(charge) / np.sum(kept)), units="C")
+        nb.total_charge = UnitValue(float(np.sum(charge)), units="C")
         newbeam.reference_particle_index = self.sampled_index(bm.reference_particle_index)
         return newbeam
 
@@ -2142,9 +2675,21 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         """
         Whether a beam recorded at ``name`` gets an :meth:`output_beam_file`.
 
-        Not at the start of the line: that is the input beam, the previous line's end.
+        Always at the end of the line; never at the start (that is the input beam, the
+        previous line's end) or at a BPM; nowhere else with ``end_beams_only``.
         """
-        return name != self.start
+        if name == self.start:
+            return False
+        if name in (self.end, self.end_name):
+            return True
+        if self.global_parameters.get("end_beams_only", False):
+            return False
+        element = self.elements.get(flatten_occurrence(name))
+        return element is None or element.hardware_type.lower() != "beam_position_monitor"
+
+    def convert_outputs(self, convert: Callable, items: Iterable) -> None:
+        """:func:`~simba.framework_helper_functions.convert_outputs` in ``conversion_workers`` processes."""
+        convert_outputs(convert, items, self.global_parameters.get("conversion_workers", 1))
 
     def get_prefix(self) -> str:
         """The ``input: prefix`` of the file block, defaulting to the master subdirectory."""
@@ -2173,8 +2718,11 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     def read_input_file(self, prefix, particle_definition, read_file=True):
         filepath = ""
+        if read_file:
+            self._carried_species = {}
         hdf5_filename = prefix + particle_definition + ".openpmd.hdf5"
-        if "$" in particle_definition:
+        given = "$" in particle_definition or os.path.isabs(particle_definition)
+        if given:
             if os.path.isfile(expand_substitution(self, particle_definition + ".openpmd.hdf5")):
                 filepath = expand_substitution(self, particle_definition + ".openpmd.hdf5")
             else:
@@ -2185,22 +2733,28 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             filepath = self.global_parameters["master_subdir"] + "/" + hdf5_filename
         if os.path.isfile(filepath):
             if read_file:
+                beam = self.global_parameters["beam"]
                 rbf.openpmd.read_openpmd_beam_file(
-                    self.global_parameters["beam"],
+                    beam,
                     os.path.abspath(filepath),
+                    species=(self.file_block.get("input") or {}).get("species"),
                 )
+                # the line now owns them: off the beam, so that no code writes them
+                # into its screen files, only carry_other_species into the end file
+                self._carried_species = dict(beam.others)
+                beam.others.clear()
                 self.get_initial_twiss()
             return filepath
         hdf5_filename = prefix + particle_definition + ".hdf5"
-        if "$" in particle_definition:
+        if given:
             if os.path.isfile(expand_substitution(self, particle_definition + ".hdf5")):
                 filepath = expand_substitution(self, particle_definition + ".hdf5")
             else:
                 filepath = expand_substitution(self, particle_definition + ".hdf5")
         if os.path.isfile(expand_substitution(self, hdf5_filename)):
             filepath = expand_substitution(self, hdf5_filename)
-        elif os.path.isfile(self.global_parameters["master_subdir"] + "/" + hdf5_filename):
-            filepath = self.global_parameters["master_subdir"] + "/" + hdf5_filename
+        elif os.path.isfile(os.path.join(self.global_parameters["master_subdir"], hdf5_filename)):
+            filepath = os.path.join(self.global_parameters["master_subdir"], hdf5_filename)
         if os.path.isfile(filepath):
             if read_file:
                 rbf.hdf5.read_hdf5_beam_file(
@@ -2223,7 +2777,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     def load_input_beam(self, prefix: str, particle_definition: str) -> str:
         """
-        Read the incoming beam and prepare it for this lattice, shared by every code's ``pre_process``.
+        Read the incoming beam and prepare it for this lattice, shared by every code's ``preProcess``.
 
         Records the reference for :attr:`reference_p0c` and :attr:`reference_t0`,
         samples (:meth:`sample_beam`), runs :meth:`check_species`, rematches to
@@ -2244,6 +2798,11 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         """
         filepath = self.read_input_file(prefix, particle_definition)
         full = self.global_parameters["beam"]
+        if self._input_shift is not None:
+            x, cpx, y, cpy, t, cpz = (lab_array(full) + self._input_shift).T
+            full._beam.z = UnitValue(full._beam.z - full._beam.bz * speed_of_light * self._input_shift[:, 4], "m")
+            full._beam.x, full._beam.y, full._beam.t = UnitValue(x, "m"), UnitValue(y, "m"), UnitValue(t, "s")
+            full.set_momenta(cpx, cpy, cpz)
         self._input_reference = {
             coord: float(np.mean(getattr(full, coord).val)) for coord in ("cp", "t", "z")
         }
@@ -2253,9 +2812,16 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             if index is not None and 0 <= index < len(full.t.val)
             else None
         )
+        self.incoming_tangents = self.global_parameters.get("tangents", {}).get(os.path.abspath(filepath))
+        resume = dict(self.global_parameters.get("resume_tangents", {}))
+        self.global_parameters.get("resume_tangents", {}).clear()  # only the first line resumes
+        if self.incoming_tangents is None and resume:
+            self.incoming_tangents = self.resume_tangents(filepath, **resume)
+        self.check_incoming_tangents(len(full.x.val))
         if int(self.sample_interval) > 1:
             self.global_parameters["beam"] = self.sample_beam(self.global_parameters["beam"])
         self.check_species()
+        self.check_other_species()
         beam = self.global_parameters["beam"]
         beam.beam.rematch_x_plane(**self.initial_twiss["horizontal"])
         beam.beam.rematch_y_plane(**self.initial_twiss["vertical"])
@@ -2263,6 +2829,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         self.check_design_energy()
         self.check_ramp_beam()
         self.reset_reference_clock()
+        self.merge_other_species()
         return filepath
 
     def update_groups(self) -> None:
@@ -2396,6 +2963,28 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         )
 
     @property
+    def field_maps(self) -> bool:
+        """
+        ``tracking: field_maps``: track elements through their field maps where a code
+        that otherwise writes a hard edge or a thin kick can::
+
+            files:
+              LINE:
+                code: xsuite
+                tracking: {field_maps: true}
+
+        Off by default. Read by:
+
+        - Xsuite: solenoids with an on-axis map, as ``SplineBoris`` pieces.
+        - Ocelot: solenoids with an on-axis map, by Runge-Kutta; its linear optics (Twiss)
+          and saved lattice file keep the hard edge.
+        - ImpactX: standing-wave cavities as thick ``RFCavity``, crested by its
+          ``autophase`` (RF focusing, but no RF curvature, as ImpactX pushes the beam
+          through with a linear map), and solenoids with an on-axis map as ``SoftSolenoid``.
+        """
+        return bool(((self.file_block or {}).get("tracking") or {}).get("field_maps", False))
+
+    @property
     def wakefields(self) -> list:
         """All wakefield elements in the lattice."""
         return self.get_element_type("wakefield")
@@ -2410,6 +2999,36 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         ]
         wakes = self.get_element_type("wakefield")
         return cavities + wakes
+
+    def wake_tables(self, code: str) -> dict:
+        """
+        ``{name: (field, weight)}``: the wake field map of each element of
+        :attr:`wakefields_and_cavity_wakefields` with ``wakefield_enable``, and
+        how many of its table the element adds up to
+        (:func:`~laura.translator.converters.base.wake_weight`).
+        One that will not load is warned of, as ``code`` drops it, and so are
+        the parts of a ``TaylorWake`` beyond its longitudinal and dipole wakes.
+        """
+        from laura.translator.utils.fields import FieldMap
+        from laura.translator.utils.functions import expand_substitution
+
+        tables = {}
+        for elem in self.wakefields_and_cavity_wakefields:
+            if not getattr(elem.simulation, "wakefield_enable", True):
+                continue
+            field = elem.simulation.wakefield_definition
+            cells = getattr(getattr(elem, "cavity", None), "n_cells", None) or 1
+            if isinstance(field, str):
+                filename = expand_substitution(elem, field, self.global_parameters["master_lattice"])
+                try:
+                    field = FieldMap(filename=filename, n_cells=cells)
+                except Exception as exc:
+                    warn(exceptions.UnreadableWakeWarning(self.objectname, elem.name, filename, exc, code))
+                    continue
+            if isinstance(field, FieldMap):
+                field._warn_dropped_wake(code)
+            tables[elem.name] = (field, wake_weight(elem, field))
+        return tables
 
     @property
     def screens(self) -> list:
@@ -2434,6 +3053,14 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             + self.get_element_type("beam_position_monitor"),
             key=lambda x: x.physical.start.z,
         )
+
+    @property
+    def output_elements(self) -> list:
+        """The screens and markers that :meth:`writes_output`, but not the end, written as the final beam."""
+        return [
+            e for e in self.screens_and_markers_and_bpms
+            if self.writes_output(e.name) and e.name not in (self.end, self.end_name)
+        ]
 
     @property
     def apertures(self) -> list:
@@ -2482,8 +3109,23 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     @property
     def start_object(self) -> "PhysicalBaseElement":
-        """The element named by :attr:`start`."""
-        return self.element_objects[self.start]
+        """The element named by :attr:`start` (this line's copy for one pass, ``NAME#N``)."""
+        return self._named_element(self.start)
+
+    def _named_element(self, name: str) -> "PhysicalBaseElement":
+        if name in self.element_objects:
+            return self.element_objects[name]
+        return self.elements[flatten_occurrence(name)]
+
+    @property
+    def start_name(self) -> str:
+        """:attr:`start` as this line names it: ``NAME.N`` for one pass (``NAME#N``) of a multipass element."""
+        return flatten_occurrence(self.start)
+
+    @property
+    def end_name(self) -> str:
+        """:attr:`end` as this line names it; see :attr:`start_name`."""
+        return flatten_occurrence(self.end)
 
     @property
     def end(self) -> str:
@@ -2516,15 +3158,15 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     @property
     def end_object(self) -> "PhysicalBaseElement":
-        """The element named by :attr:`end`."""
-        return self.element_objects[self.end]
+        """The element named by :attr:`end` (this line's copy for one pass, ``NAME#N``)."""
+        return self._named_element(self.end)
 
     @property
     def start_s(self) -> float:
         """
         ``s`` at the exit of the first element, along the reference path from the machine start.
 
-        Not ``start_object.physical.start.z``: bends make the path longer than its z projection.
+        Not ``startObject.physical.start.z``: bends make the path longer than its z projection.
         """
         if self._start_s is None:
             self._start_s = self.machine.get_elements_s_pos(end=self.start)[self.start]
@@ -2543,7 +3185,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         """
         Space-charge settings of this lattice's LAURA section, or None for code defaults.
 
-        This lattice's own ``csr_bins`` is applied after, so still wins.
+        A ``csr_bins`` in this lattice's settings block wins over its ``number_of_bins``.
         """
         for section in (getattr(self.machine, "sections", None) or {}).values():
             if self.start in getattr(section, "order", ()):
@@ -2595,11 +3237,13 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
                 geometry=self._machine_geometry(),
             )
             slt = SectionLatticeTranslator.from_section(section)
-            slt.lsc_enable = self.lsc_enable
-            slt.csr_enable = self.csr_enable
+            # None lets LAURA's synthesised drifts follow the elements
+            slt.lsc_enable = self._lsc_enable
+            slt.csr_enable = self._csr_enable
             slt.tw_focusing = self.tw_focusing
             slt.lsc_bins = self.lsc_bins
             slt.directory = self.global_parameters["master_subdir"]
+            slt.verbose = self.verbose
             self._section = slt
             return slt
         self._section.directory = self.global_parameters["master_subdir"]
@@ -2609,6 +3253,20 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
     def elements(self) -> dict:
         """The lattice's elements, by name."""
         return self.section.elements.elements
+
+    def output_s(self, name: str) -> float:
+        """
+        The ``s`` an output beam at element ``name`` is placed at.
+        The machine element's own ``s``, except for one pass of a multipass
+        element (``NAME.N`` in a line): that is
+        placed at its arc length along the beam path.
+        """
+        element = self.element_objects.get(name)
+        if element is not None:
+            return element.physical.s
+        layout = self.machine.lattices.get(self.machine.default_path)
+        arc = {flatten_occurrence(k): s for k, s in layout.arc_lengths().items()} if layout else {}
+        return arc[name] if name in arc else self.elements[name].physical.s
 
     def write(self):
         pass
@@ -2752,8 +3410,8 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         TimeoutError
             If the server is unreachable.
         """
-        if not all(name in self.remote_setup for name in ["host", "username", "password"]):
-            raise KeyError("remote_setup must contain 'host', 'username' and 'password'")
+        if not all(name in self.remote_setup for name in ["host", "username"]):
+            raise KeyError("remote_setup must contain 'host' and 'username'")
         import paramiko
         ssh = paramiko.SSHClient()
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -2761,14 +3419,14 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             ssh.connect(
                 self.remote_setup["host"]["address"],
                 username=self.remote_setup["username"],
-                password=self.remote_setup["password"],
+                password=self.remote_setup.get("password"),
             )
             return ssh
         except paramiko.SSHException:
             ssh.connect(
                 self.remote_setup["host"]["address"],
                 username=self.remote_setup["username"],
-                password=self.remote_setup["password"],
+                password=self.remote_setup.get("password"),
                 allow_agent=False, look_for_keys=False
             )
             return ssh
@@ -2800,12 +3458,12 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
                 "horizontal": {
                     "alpha": alpha_x,
                     "beta": beta_x,
-                    "n_emit":nemit_x,
+                    "n_emit": nemit_x,
                 },
                 "vertical": {
                     "alpha": alpha_y,
                     "beta": beta_y,
-                    "n_emit":nemit_y,
+                    "n_emit": nemit_y,
                 },
             }
         else:
@@ -2813,12 +3471,12 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
                 "horizontal": {
                     "alpha": False,
                     "beta": False,
-                    "n_emit":False,
+                    "n_emit": False,
                 },
                 "vertical": {
                     "alpha": False,
                     "beta": False,
-                    "n_emit":False,
+                    "n_emit": False,
                 },
             }
 
@@ -2910,16 +3568,19 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     def pre_process(self) -> None:
         """
-        Run the pre-tracking checks, apply section settings, read :meth:`get_initial_twiss` and do any matching.
+        Run the pre-tracking checks, apply section settings, read :meth:`getInitialTwiss` and do any matching.
         """
         self.check_turns_supported()
         self.check_periodic_supported()
         self.check_radiation()
         self.check_radiation_supported()
+        self.check_collective_supported()
+        self.check_laser_modulation_supported()
         self.check_single_particle_supported()
         self.check_nsuperperiods_supported()
         self.check_programs_supported()
         self.check_programs_fit()
+        self.check_gradients_supported()
         self.check_ramp()
         self._apply_radiation_to_section()
         self._apply_fixed_reference_to_section()
@@ -3103,6 +3764,30 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             self.optics_summary = self.read_optics_summary()
             self.closed_orbit = self.read_closed_orbit()
 
+    def carry_other_species(self) -> list:
+        """
+        Add the species this line did not track (the input file's
+        :attr:`~simba.modules.beams.Beam.others`) to its end-of-line beam file,
+        so that the next line receives them.
+
+        Called after :meth:`postProcess`, because every code writes its own output files.
+
+        Returns
+        -------
+        list
+            The species that were added.
+        """
+        # carried unchanged, at the input positions; a straight-line
+        # drift for neutrals in global coordinates is the upgrade
+        carried = getattr(self, "_carried_species", None)
+        if not carried:
+            return []
+        filename = self.output_beam_file(self.end)
+        if not os.path.isfile(filename):
+            warn(exceptions.SpeciesNotCarriedWarning(self.objectname, filename, list(carried)))
+            return []
+        return rbf.openpmd.append_species(filename, carried.values(), merge=self.merges_carried_species)
+
     def __repr__(self):
         return self.__str__()
 
@@ -3174,6 +3859,26 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
             return {e.name: [e.physical.start.z, e.physical.end.z] for e in elems.values()}
         return [[e.physical.start.z, e.physical.end.z] for e in elems.values()]
 
+    def get_z_at_s(self, s: list | np.ndarray) -> np.ndarray:
+        """
+        Get the lattice Z at each S tracked along this lattice (e.g. Twiss output).
+
+        Parameters
+        ----------
+        s: list | np.ndarray
+            S values in lattice order, starting at the lattice entrance and including every
+            element boundary (as Twiss output does).
+
+        Returns
+        -------
+        np.ndarray
+            Z value at each S.
+        """
+        lengths = [e.physical.length for e in self.create_drifts().values()]
+        lat_z = [a[-1] for a in self.get_z_values()]
+        path = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(s)))])
+        return np.interp(path, np.cumsum(np.abs(lengths)), lat_z)
+
     def get_names(self, drifts: bool = True) -> list:
         """
         Names of the elements in the lattice.
@@ -3211,7 +3916,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         return list(elems.values())
 
     def get_s_names(self) -> list:
-        """``(name, s)`` for each element, drifts included; see :meth:`get_s_values`."""
+        """``(name, s)`` for each element, drifts included; see :meth:`getSValues`."""
         s = self.get_s_values()
         names = self.get_names()
         return list(zip(names, s))
@@ -3224,7 +3929,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
         return names, elems, s
 
     def get_z_names_elems(self) -> tuple:
-        """``(names, elements, z)`` lists, drifts included; ``z`` as in :meth:`get_z_values`."""
+        """``(names, elements, z)`` lists, drifts included; ``z`` as in :meth:`getZValues`."""
         z = self.get_z_values()
         names = self.get_names()
         elems = self.get_elems()
@@ -3232,7 +3937,7 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
     def find_s(self, elem) -> list:
         """
-        ``(name, s)`` entries of :meth:`get_s_names` for element ``elem``.
+        ``(name, s)`` entries of :meth:`getSNames` for element ``elem``.
 
         Parameters
         ----------
@@ -3255,18 +3960,18 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
         Parameters
         ----------
-        run_settings: :class:`RunSetup`
+        runSettings: :class:`runSetup`
 
         Raises
         ------
         TypeError
-            If ``run_settings`` is not a :class:`RunSetup`.
+            If ``runSettings`` is not a :class:`runSetup`.
         """
         if isinstance(run_settings, RunSetup):
             self.run_settings = run_settings
         else:
             raise TypeError(
-                "run_settings argument passed to FrameworkLattice.update_run_settings is not a RunSetup instance"
+                "runSettings argument passed to frameworkLattice.updateRunSettings is not a runSetup instance"
             )
 
     def setup_xsuite_line(self) -> tuple:
@@ -3416,13 +4121,18 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
 class GlobalError(FrameworkObject):
     """A global error element."""
+    _DEPRECATED_METHOD_ALIASES = {
+        "_write_ASTRA": "_write_astra",
+        "_write_GPT": "_write_gpt",
+        "add_Error": "add_error",
+    }
 
 class FrameworkCommand(FrameworkObject):
     """A command written into a simulation code's setup file."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "write_Elegant": "write_elegant",
         "write_Genesis": "write_genesis",
+        "write_MAD8": "write_mad8",
     }
 
     def model_post_init(self, __context):
@@ -3449,15 +4159,14 @@ class FrameworkCommand(FrameworkObject):
         """The ``&command ... &end`` block for Genesis. TODO: deprecated?"""
         string = "&" + self.objecttype + "\n"
         for key in commandkeywords_genesis[self.objecttype]:
-            # Genesis spells some keys camelCase (isTime, doLoss); the fields are snake_case
-            attr = re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", key).lower()
             if (
                 key.lower() in self.allowedkeywords
                 and key != "objectname"
                 and key != "objecttype"
-                and hasattr(self, attr)
+                and hasattr(self, key)
             ):
-                val = getattr(self, attr)
+                # Genesis keys are case-sensitive (isTime, doLoss), and so are the fields
+                val = getattr(self, key)
                 val = int(val) if isinstance(val, bool) else val
                 if val is not None:
                     string += "\t" + key + " = " + str(val) + "\n"
@@ -3467,7 +4176,6 @@ class FrameworkCommand(FrameworkObject):
 
 class FrameworkGroup(DeprecatedMethodAliases):
     """A named group of elements acted on together."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "allElementObjects": "all_element_objects",
         "allGroupObjects": "all_group_objects",
@@ -3544,7 +4252,7 @@ class FrameworkGroup(DeprecatedMethodAliases):
 
 
 class ElementGroup(FrameworkGroup):
-    """A plain :class:`FrameworkGroup` of elements."""
+    """A plain :class:`frameworkGroup` of elements."""
 
     @deprecated_kwargs(elementObjects="element_objects")
     def __init__(self, name, element_objects, type, elements, **kwargs):
@@ -3556,7 +4264,6 @@ class ElementGroup(FrameworkGroup):
 
 class R56Group(FrameworkGroup):
     """A group whose members' settings follow a total R56 through ``ratios`` expressions."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "get_Parameter": "get_parameter",
         "updateElements": "update_elements",
@@ -3573,7 +4280,7 @@ class R56Group(FrameworkGroup):
         return str(dict(zip(self.elements, self.keys)))
 
     def get_parameter(self, p: str) -> Any:
-        """As :meth:`FrameworkGroup.get_parameter`, plus ``r56``."""
+        """As :meth:`frameworkGroup.get_Parameter`, plus ``r56``."""
         if str(p) == "r56":
             return self.r56
         else:
@@ -3649,8 +4356,8 @@ class Chicane(FrameworkGroup):
 
     @property
     def delay(self) -> float:
-        """Delay (longitudinal slippage) of the chicane, ``2 * r56``."""
-        return 2 * self.r56
+        """Path-length excess of the chicane, ``r56 / 2`` (Genesis's ``delay``)."""
+        return self.r56 / 2
 
     @property
     def angle(self) -> float:
@@ -3667,15 +4374,16 @@ class Chicane(FrameworkGroup):
         """
         Set the chicane bending angle, re-laying out the dipoles and everything between them.
 
-        Dipoles keep their z extent (:meth:`_z_extent`) and lengths become the arc.
+        Dipoles keep their entrance and exit along the axis (:meth:`_design_spans`) and lengths become the arc.
+        The offset is in the plane the first dipole bends in, so a tilted (e.g. vertical) chicane stays one.
 
         Parameters
         ----------
         a: float
             Bending angle of the first dipole, in radians; the others follow ``ratios``.
         """
-        rotation, theta0, origin = self._design_axis
-        across, _, along = rotation.T
+        layout, origin = self._design_axis
+        across, along = layout[:, 0], layout[:, 2]
 
         def spos(e):
             # Not every element in the machine is on the beamline (lasers, etc.)
@@ -3685,8 +4393,11 @@ class Chicane(FrameworkGroup):
                 return None
 
         def to_global(u, s):
-            p = origin + rotation @ np.array([u, 0.0, s])
+            p = origin + u * across + s * along
             return Position(x=p[0], y=p[1], z=p[2])
+
+        def point(e, p):
+            self._point_along(e.physical, np.cos(p) * along + np.sin(p) * across)
 
         dipole_names = list(self.elements)
         dipoles = [self.all_element_objects[e] for e in dipole_names]
@@ -3698,63 +4409,106 @@ class Chicane(FrameworkGroup):
         ]
         obj = [e for _, e in sorted(between, key=lambda se: se[0])]
 
-        z_extents = [self._z_extent(d, i) for i, d in enumerate(dipoles)]
+        spans = self._design_spans(dipoles)
 
-        x, phi, s_cursor = 0.0, 0.0, ss[0] - z_extents[0] / 2.0
+        x, phi, s_cursor = 0.0, 0.0, spans[0][0]
         dipole_number = 0
         for e in obj:
             s_here = spos(e)
             if e.name in dipole_names:
-                lz = z_extents[dipole_number]
+                s_entry, s_exit = spans[dipole_number]
+                lz = s_exit - s_entry
                 ang = a * self.ratios[dipole_number]
-                x += (s_here - lz / 2.0 - s_cursor) * np.tan(phi)
+                x += (s_entry - s_cursor) * np.tan(phi)
                 p0, p1 = phi, phi + ang
                 if abs(ang) > 1e-12:
                     # radius fixed by having to cross `lz` in z while turning p0 -> p1
                     r = lz / (np.sin(p1) - np.sin(p0))
                     dx, arc = r * (np.cos(p0) - np.cos(p1)), r * (p1 - p0)
+                    pm = 0.5 * (p0 + p1)
+                    mid_u = x + r * (np.cos(p0) - np.cos(pm))
+                    mid_s = s_entry + r * (np.sin(pm) - np.sin(p0))
                 else:
                     dx, arc = 0.0, lz
-                e.physical.middle = to_global(x + dx / 2.0, s_here)
-                e.physical.global_rotation.theta = theta0
+                    mid_u, mid_s = x, s_entry + lz / 2.0
+                e.physical.middle = to_global(mid_u, mid_s)
+                point(e, p0)
                 e.magnetic.angle = ang
-                e.physical.set_physical_angle(np.copysign(ang, dx) if dx else ang)
+                e.physical.set_physical_angle(ang)
                 e.magnetic.length = arc
                 e.physical.length = arc
-                x, phi, s_cursor = x + dx, p1, s_here + lz / 2.0
+                x, phi, s_cursor = x + dx, p1, s_exit
                 dipole_number += 1
             elif dipole_number > 0:
                 x_here = x + (s_here - s_cursor) * np.tan(phi)
                 e.physical.middle = to_global(x_here, s_here)
-                e.physical.global_rotation.theta = theta0 + phi
+                point(e, phi)
+
+    @staticmethod
+    def _point_along(physical, direction) -> None:
+        """
+        Yaw and pitch an element, its roll kept, so that its beam axis runs along ``direction``.
+
+        Sets ``global_rotation`` so that it and the element's own ``rotation`` add up to the orientation.
+        """
+        # two angles only, as LAURA drops a magnet's tilt once global_rotation.psi is set;
+        # exact unless a chicane is tilted on an axis that is itself yawed (then ~um off on a re-layout)
+        r, g = physical.rotation, physical.global_rotation
+        psi = float(r.psi + g.psi)
+        dx, dy, dz = euler_angles_to_rotation_matrix(0.0, 0.0, -psi) @ np.asarray(direction)
+        g.theta = float(np.arctan2(-dx, np.hypot(dy, dz))) - float(r.theta)
+        g.phi = float(np.arctan2(-dy, dz)) - float(r.phi)
 
     @property
     def _design_axis(self) -> tuple:
         """
-        ``(rotation_matrix, theta, entrance)`` of the first dipole: the frame :meth:`set_angle` lays out in.
+        ``(layout_matrix, entrance)`` of the first dipole: the frame :meth:`set_angle` lays out in.
 
+        The layout matrix is the dipole's orientation rolled into the plane it bends in (LAURA's
+        ``_layout_matrix``, which follows ``magnetic.tilt``): its columns are the offset direction,
+        the normal to the bend plane and the axis.
         Cached on first use, because :meth:`set_angle` moves the entrance it is read from.
         """
         if not hasattr(self, "_axis"):
             d0 = self.all_element_objects[self.elements[0]].physical
-            self._axis = (
-                np.array(d0.rotation_matrix),
-                float(d0.global_rotation.theta),
-                np.asarray(d0.start.array, dtype=float),
-            )
+            layout = np.array(d0._layout_matrix)
+            along = layout[:, 2]
+            entrance = np.asarray(d0.start.array, dtype=float)
+            upstream = None
+            for element in self.all_element_objects.values():
+                if element.name in self.elements:
+                    continue
+                try:
+                    middle = np.asarray(element.physical.middle.array, dtype=float)
+                    axis = np.asarray(element.physical.rotation_matrix)[:, 2]
+                except AttributeError:
+                    continue
+                gap = float(np.dot(entrance - middle, along))
+                if gap < 0 or np.linalg.norm(axis - along) > 1e-9:
+                    continue
+                if upstream is None or gap < upstream[0]:
+                    upstream = (gap, middle)
+            if upstream is not None:
+                entrance = upstream[1] + upstream[0] * along
+            self._axis = (layout, entrance)
         return self._axis
 
-    def _z_extent(self, dipole, index: int) -> float:
+    def _design_spans(self, dipoles: list) -> list:
         """
-        The z a dipole spans, held fixed as the angle changes: its design (zero-angle) length.
+        ``(s_entry, s_exit)`` of each dipole along the axis, held fixed as the angle changes.
 
-        Cached on first use because :meth:`set_angle` overwrites the length with the arc.
+        From the dipoles' entrance and exit, not their length: a bend's length is its arc.
+        Cached on first use because :meth:`set_angle` moves them.
         """
-        if not hasattr(self, "_design_z_extents"):
-            self._design_z_extents = {}
-        if dipole.name not in self._design_z_extents:
-            self._design_z_extents[dipole.name] = float(dipole.magnetic.length)
-        return self._design_z_extents[dipole.name]
+        if not hasattr(self, "_design_s_spans"):
+            layout, origin = self._design_axis
+            along = layout[:, 2]
+            self._design_s_spans = [
+                tuple(float(np.dot(np.asarray(p.array, dtype=float) - origin, along))
+                      for p in (d.physical.start, d.physical.end))
+                for d in dipoles
+            ]
+        return self._design_s_spans
 
     def __str__(self):
         return str(
@@ -3773,7 +4527,7 @@ class Chicane(FrameworkGroup):
 
 
 class SChicane(Chicane):
-    """An s-type chicane: :class:`Chicane` with bending ratios ``(-1, 2, -2, 1)``."""
+    """An s-type chicane: :class:`chicane` with bending ratios ``(-1, 2, -2, 1)``."""
 
     @deprecated_kwargs(elementObjects="element_objects")
     def __init__(self, name, element_objects, type, elements, **kwargs):
@@ -3783,7 +4537,6 @@ class SChicane(Chicane):
 
 class GetGrids(DeprecatedMethodAliases):
     """Space-charge grid size per dimension: the power of 2 nearest the cube root of the particle count."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "getGridSizes": "get_grid_sizes",
     }
@@ -3826,8 +4579,6 @@ class GetGrids(DeprecatedMethodAliases):
         self.idx = (np.abs(self.array - self.value)).argmin()
         return self.array[self.idx]
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

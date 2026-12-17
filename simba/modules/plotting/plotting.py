@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 import math
 import matplotlib.pyplot as plt
 from copy import copy
@@ -7,8 +8,7 @@ from mpl_axes_aligner import align
 from ..twiss import TwissParameter, twiss_defaults
 from laura.translator.converters.converter import translate_elements
 
-CMAP0 = copy(plt.get_cmap("viridis"))
-CMAP0.set_under("white")
+CMAP0 = plt.get_cmap("viridis").with_extremes(under="white")
 CMAP1 = copy(plt.get_cmap("plasma"))
 
 
@@ -761,13 +761,12 @@ def general_plot(
     return plt, fig, all_axis
 
 
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
         "ASTRA_TW_FieldMap": "astra_tw_field_map",
         "magnet_plotting_data": "MagnetPlottingData",
+        "twissParameter": "TwissParameter",
     },
 )

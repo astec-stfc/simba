@@ -1,4 +1,5 @@
 """GPT beam generator."""
+from simba._compat import deprecated_aliases
 import os
 import numpy as np
 import subprocess
@@ -6,6 +7,7 @@ from ...framework_helper_functions import (
     save_file,
     copylink,
     expand_substitution,
+    gpt_environment,
 )
 from .generators import (
     FrameworkGenerator,
@@ -41,7 +43,6 @@ class GPTGenerator(FrameworkGenerator):
     """
     Generates a cathode beam with GPT.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "postProcess": "post_process",
     }
@@ -58,14 +59,12 @@ class GPTGenerator(FrameworkGenerator):
         command = (
             self.executables[self.code]
             + ["-o", "generator.gdf"]
-            + [f"GPTLICENSE={self.global_parameters['GPTLICENSE']}"]
             + [f"{self.objectname}.in"]
         )
-        my_env = os.environ.copy()
+        my_env = gpt_environment(self.global_parameters)
         my_env["LD_LIBRARY_PATH"] = (
             f"{my_env.get('LD_LIBRARY_PATH', '')}:/opt/GPT3.3.6/lib/"
         )
-        my_env["OMP_WAIT_POLICY"] = "PASSIVE"
 
         log_path = os.path.join(
             self.global_parameters["master_subdir"], f"{self.objectname}.log"
@@ -422,3 +421,13 @@ setGBphidist("beam","u", 0, 2*pi);
             self.global_parameters["beam"],
             self.global_parameters["master_subdir"] + "/" + hdf5_filename,
         )
+
+
+__getattr__ = deprecated_aliases(
+    __name__,
+    globals(),
+    {
+        "frameworkGenerator": "FrameworkGenerator",
+        "saveFile": "save_file",
+    },
+)

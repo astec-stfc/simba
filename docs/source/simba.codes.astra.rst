@@ -12,8 +12,8 @@ simba.codes.astra.astra module
    :show-inheritance:
    :undoc-members:
 
-simba.codes.astra.astra\_rules module
--------------------------------------
+simba.codes.astra.astra_rules module
+-----------------------------------
 
 .. automodule:: simba.codes.astra.astra_rules
    :members:

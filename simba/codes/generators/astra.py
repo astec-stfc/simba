@@ -1,4 +1,5 @@
 """ASTRA beam generator."""
+from simba._compat import deprecated_aliases
 import os
 import subprocess
 from ...framework_helper_functions import save_file
@@ -15,8 +16,6 @@ class ASTRAGenerator(FrameworkGenerator):
     """
     Generates a beam with ASTRA's ``generator``.
     """
-
-
     _DEPRECATED_METHOD_ALIASES = {
         "_write_ASTRA": "_write_astra",
         "postProcess": "post_process",
@@ -111,3 +110,11 @@ class ASTRAGenerator(FrameworkGenerator):
         )
 
 
+__getattr__ = deprecated_aliases(
+    __name__,
+    globals(),
+    {
+        "frameworkGenerator": "FrameworkGenerator",
+        "saveFile": "save_file",
+    },
+)

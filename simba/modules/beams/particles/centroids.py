@@ -1,5 +1,5 @@
 """Beam centroids of a particle distribution."""
-from simba._compat import DeprecatedMethodAliases
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 import numpy as np
 from pydantic import (
     BaseModel,
@@ -11,8 +11,6 @@ from typing import Dict
 
 class Centroids(DeprecatedMethodAliases, BaseModel):
     """Centroids (means) of a particle distribution."""
-
-
     _DEPRECATED_METHOD_ALIASES = {
         "CEn": "c_en",
         "Ccp": "ccp",
@@ -200,8 +198,6 @@ class Centroids(DeprecatedMethodAliases, BaseModel):
         """Mean total energy in eV."""
         return UnitValue(np.mean(np.sqrt(self.beam.cp**2 + self.beam.particle_rest_energy_eV**2)), "eV")
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

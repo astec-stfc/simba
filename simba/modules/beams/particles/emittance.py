@@ -3,6 +3,7 @@ Emittances of a particle distribution, under several definitions.
 
 For slice emittances see :class:`~simba.modules.beams.particles.slice.Slice`.
 """
+from simba._compat import deprecated_aliases
 import numpy as np
 from pydantic import (
     BaseModel,
@@ -292,8 +293,6 @@ class Emittance(BaseModel):
         ypc = self.beam.eta_corrected(self.beam.yp)
         return self.emittance_calc(yc, ypc, self.beam.cp)
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

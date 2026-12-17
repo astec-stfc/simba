@@ -1,5 +1,5 @@
-import os
 from simba._compat import deprecated_kwargs
+import os
 from ..sdds_file import SDDSFile
 
 

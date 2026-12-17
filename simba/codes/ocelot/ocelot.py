@@ -2,16 +2,19 @@
 
 .. _Ocelot: https://github.com/ocelot-collab/ocelot
 """
+from simba._compat import deprecated_aliases
 
 from ... import exceptions
-from ...framework_objects import FrameworkLattice, GetGrids
+from ...framework_objects import FrameworkLattice, GetGrids, wake_weight
+from ...framework_helper_functions import reference_clock
 from laura.translator.utils.fields import FieldMap
 from ...modules.twiss.ocelot import save_ocelot_twiss_hdf
 from ...modules.constants import speed_of_light
 from ...modules.rf_focusing import tw1_focusing_matrix
 from .bendmaps import transport_bend_maps
-from .cavitymaps import stable_cavity_maps, turn_map_with_cavity_drifts
+from .cavitymaps import stable_cavity_maps, track_turn_with_cavity_drifts
 from .latticefile import fast_lattice_files
+from ..madx.madx import STEP_BACK_GAP
 from copy import deepcopy
 from inspect import signature
 import numpy as np
@@ -23,7 +26,6 @@ with open(
     os.path.dirname(os.path.abspath(__file__)) + "/ocelot_defaults.yaml",
 ) as infile:
     oceglobal = safe_load(infile)
-from lox.worker.thread import ScatterGatherDescriptor
 from typing import Dict, List, Any, ClassVar, TYPE_CHECKING
 from warnings import warn
 
@@ -34,6 +36,30 @@ if TYPE_CHECKING:
     from ocelot.cpbd.sc import LSC, SpaceCharge
 
 
+def ocelot_wake_file(subdir: str, loc: str) -> str:
+    """
+    The wake table LAURA wrote for Ocelot in `subdir`: ``<name>.ocelot`` (Ocelot's variant of the ASTRA table, which
+    starts with ``1 0``), or ``<name>.astra`` from a LAURA that writes one table for both codes.
+
+    Parameters
+    ----------
+    subdir: str
+        The directory the tables are written to
+    loc: str
+        The field map's file, or the table that was written for it
+
+    Returns
+    -------
+    str
+        The table that exists; ``<name>.astra`` if neither does
+    """
+    stem = os.path.join(subdir, os.path.splitext(os.path.basename(loc))[0])
+    for extension in (".ocelot", ".astra"):
+        if os.path.exists(stem + extension):
+            return stem + extension
+    return stem + ".astra"
+
+
 def _sw_focusing_matrix(
     volt: float, phi: float, length: float, energy: float, m0: float
 ) -> np.ndarray:
@@ -41,7 +67,7 @@ def _sw_focusing_matrix(
     Reproduce Ocelot's own ``CavityAtom`` standing-wave (``eta = 1``)
     Rosenzweig-Serafini transverse matrix exactly (see ``cavity_R_z`` in
     ocelot's ``cpbd/elements/cavity_atom.py``), so that
-    :meth:`~OcelotLattice.add_tw1_focusing` can compute a corrective matrix
+    :meth:`~ocelotLattice.add_tw1_focusing` can compute a corrective matrix
     that cancels it out. ``phi`` uses the same convention as
     :func:`~simba.modules.rf_focusing.tw1_focusing_matrix`
     (``de = volt * sin(phi)``).
@@ -60,11 +86,31 @@ def _sw_focusing_matrix(
     return np.array([[r11, r12], [r21, r22]])
 
 
+def _closed_orbit(lattice, energy: float, delta: float) -> tuple:
+    """
+    ``(transverse closed orbit at delta, one-turn map linearised about it)``, by Newton's
+    method on :func:`~.cavitymaps.track_turn_with_cavity_drifts`; ``(None, None)`` if it
+    does not converge, as when the ring has no closed orbit.
+    """
+    X = np.zeros(6)
+    X[5] = delta
+    for _ in range(20):
+        Y, J = track_turn_with_cavity_drifts(lattice, energy, X)
+        try:
+            step = np.linalg.solve(J[:4, :4] - np.eye(4), (Y - X)[:4])
+        except np.linalg.LinAlgError:
+            return None, None
+        X[:4] -= step
+        if np.abs(step).max() < 1e-14:
+            Y, J = track_turn_with_cavity_drifts(lattice, energy, X)
+            return X, J
+    return None, None
+
+
 class OcelotLattice(FrameworkLattice):
     """
     A line converted to an Ocelot ``MagneticLattice`` and tracked through it.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "postProcess": "post_process",
         "preProcess": "pre_process",
@@ -72,13 +118,12 @@ class OcelotLattice(FrameworkLattice):
         "writeElements": "write_elements",
     }
 
-    screen_threaded_function: ClassVar[ScatterGatherDescriptor] = (
-        ScatterGatherDescriptor
-    )
-    """Threaded converter of screen outputs to :class:`~simba.modules.beams.Beam` files."""
-
     code: str = "ocelot"
     """The lattice object type."""
+
+    supports_csr: ClassVar[bool] = True
+    supports_laser_modulation: ClassVar[bool] = True
+    supports_lsc: ClassVar[bool] = True
 
     electrons_only: ClassVar[bool] = True
     """Ocelot's physics processes, and simba's beam conversion, assume electrons."""
@@ -103,8 +148,8 @@ class OcelotLattice(FrameworkLattice):
     in :meth:`run` repeats the sector itself."""
 
     supports_radiation: ClassVar[bool] = True
-    """``cpbd.physics_proc.SpontanRadEffects`` with ``type="dipole"``, one per
-    bend; see :meth:`physproc_radiation`."""
+    """SIMBA's own ``DipoleRadiation`` process, one per bend; see
+    :meth:`physproc_radiation`."""
 
     supports_periodic: ClassVar[bool] = True
     """``cpbd.optics.twiss`` with ``tws0=None``, which defers to
@@ -165,14 +210,27 @@ class OcelotLattice(FrameworkLattice):
     smooth_param: float = 0.01
     """LSC smoothing parameter."""
 
+    lsc_bounds: List[float] | None = None
+    """The central slice LSC takes the beam size from, in bunch lengths;
+    None leaves Ocelot's ``[-0.4, 0.4]``."""
+
+    lsc_step_profile: bool = False
+    """LSC for a uniform transverse profile, rather than a Gaussian."""
+
     lsc: bool = True
     """Enable LSC."""
 
     random_mesh: bool = True
     """Random meshing for space charge."""
 
-    nbin_csr: int = 10
-    """Number of longitudinal bins for CSR."""
+    sc_step: int = 1
+    """3D space-charge kick every this many :attr:`unit_step`."""
+
+    sc_grid: int | None = None
+    """3D space-charge mesh points per axis; None picks them from the number of particles."""
+
+    nbin_csr: int | None = None
+    """Number of longitudinal bins for CSR; None takes the line's :attr:`csr_bins`, as the other codes do."""
 
     mbin_csr: int = 5
     """Number of macroparticle bins for CSR."""
@@ -182,6 +240,12 @@ class OcelotLattice(FrameworkLattice):
 
     sigmamin_csr: float = 1e-5
     """Minimum size for CSR."""
+
+    csr_traj_step: float = 0.0002
+    """Step of CSR's reference trajectory [m] (Ocelot's default)."""
+
+    csr_apply_step: float = 0.0005
+    """Step of CSR's kick calculation [m] (Ocelot's default)."""
 
     wake_sampling: int = 1000
     """Number of samples for wakes."""
@@ -267,12 +331,45 @@ class OcelotLattice(FrameworkLattice):
         fast_lattice_files()
         with exceptions.one_edge_order_warning(self.objectname):
             self.lat_obj = self.section.to_ocelot(
-                save=True, Brho=self.rigidity(self.reference_p0c)
+                save=True,
+                Brho=self.rigidity(self.reference_p0c),
+                # only when asked: LAURA 1.1.9 and before have no field_maps here
+                **({"field_maps": True} if self.field_maps else {}),
             )
+        self.replace_negative_drifts()
         if self.tw_focusing:
             self.add_tw1_focusing()
         self._periodic = None
         self.names = [str(x) for x in array([lat.id for lat in self.lat_obj.sequence])]
+
+    def replace_negative_drifts(self) -> None:
+        """
+        Ocelot's ``Navigator`` places physics processes (and saved beams) at the running sum
+        of element lengths, which steps back over a negative (overlap) drift. Replace each
+        with a short gap plus a zero-length inverse-drift ``Matrix`` of the same name.
+        """
+        from ocelot.cpbd.elements import Cavity, Drift, Matrix
+        from ocelot.cpbd.magnetic_lattice import MagneticLattice
+
+        if not any(isinstance(e, Drift) and e.l < 0 for e in self.lat_obj.sequence):
+            return
+        m0 = self.rest_energy
+        design_energy = float(self.pin.E) * 1e9  # GeV -> eV
+        new_sequence = []
+        for elem in self.lat_obj.sequence:
+            if isinstance(elem, Drift) and elem.l < 0:
+                L = elem.l - STEP_BACK_GAP
+                bg2 = (design_energy / m0) ** 2 - 1
+                new_sequence.append(Drift(l=STEP_BACK_GAP, eid=f"{elem.id}_gap"))
+                elem = Matrix(
+                    l=0.0, eid=elem.id,
+                    r11=1.0, r12=L, r22=1.0, r33=1.0, r34=L, r44=1.0,
+                    r55=1.0, r56=-L / bg2 if bg2 > 0 else 0.0, r66=1.0,
+                )
+            elif isinstance(elem, Cavity):
+                design_energy += elem.v * 1e9 * np.cos(elem.phi * np.pi / 180.0)
+            new_sequence.append(elem)
+        self.lat_obj = MagneticLattice(new_sequence, method=self.lat_obj.method)
 
     def add_tw1_focusing(self) -> None:
         """
@@ -305,8 +402,8 @@ class OcelotLattice(FrameworkLattice):
             is_tw = (
                 source is not None
                 and getattr(source, "hardware_type", "").lower() == "rfcavity"
-                and getattr(getattr(source, "cavity", None), "structure_type", None)
-                == "TravellingWave"
+                and str(getattr(getattr(source, "cavity", None), "structure_type", ""))
+                .replace("_", "").lower() in ("travellingwave", "travelingwave")
             )
             if is_tw and elem.l > 0:
                 # Ocelot's own phi convention (de = volt*cos(phi_ocelot)) maps
@@ -340,7 +437,7 @@ class OcelotLattice(FrameworkLattice):
 
     def write(self) -> None:
         """
-        Build the lattice via :meth:`write_elements`.
+        Build the lattice via :meth:`writeElements`.
         """
         self.write_elements()
 
@@ -352,6 +449,7 @@ class OcelotLattice(FrameworkLattice):
         prefix = self.get_prefix()
         prefix = prefix if self.track_beam else prefix + self.particle_definition
         self.load_input_beam(prefix, self.particle_definition)
+        self.reference_start = (self.reference_t0, self.entrance_s, self.reference_p0c)
         self.hdf5_to_npz(prefix)
 
     def hdf5_to_npz(self, prefix: str="", write: bool=True) -> None:
@@ -410,7 +508,7 @@ class OcelotLattice(FrameworkLattice):
 
     def cavity_phase(self, name: str) -> float | None:
         """A cavity's ``phi``, in degrees; see
-        :meth:`~simba.framework_objects.frameworkLattice.apply_rf_phases`."""
+        :meth:`~simba.framework_objects.FrameworkLattice.apply_rf_phases`."""
         cavities = self._cavities(name)
         return float(cavities[0].phi) if cavities else None
 
@@ -455,6 +553,9 @@ class OcelotLattice(FrameworkLattice):
         def start_turn(turn):
             self.pout = self.apply_ramp(self.pout, turn)
 
+        from .savebeamopenpmd import PendingBeams
+        pending = PendingBeams() if self.global_parameters.get("conversion_workers", 1) > 1 else None
+
         def track_pass(turn, pass_index, name_turn, record):
             navi = self.navi_setup(
                 turn=name_turn,
@@ -462,6 +563,7 @@ class OcelotLattice(FrameworkLattice):
                 beam_turn=turn,
                 reference_energy=self.pout.E if self.fixed_reference else None,
                 pass_index=pass_index if self.uses_reference_clock else None,
+                pending=pending,
             )
             navi.go_to_start()
             with lattice_pass(self.lat_obj):
@@ -473,6 +575,15 @@ class OcelotLattice(FrameworkLattice):
                     twiss_disp_correction=False,
                     print_progress=False,
                 )
+            for process in list(navi.process_table.kick_proc_list):
+                process.z0 = navi.z0
+                process.apply(self.pout, 0)
+            if pending:  # after the end-of-line writes above, which queue here too
+                beam = self.global_parameters["beam"]
+                self.convert_outputs(lambda item: item[0].write(item[1], deepcopy(beam)), pending)
+                pending.clear()
+            if self.mbi_navi is not None:
+                self.mbi_navi = next(p for p in navi.process_table.proc_list if isinstance(p, type(self.mbi_navi)))
 
         self._periodic = None
         self.run_turns(track_pass, start_turn)
@@ -518,9 +629,11 @@ class OcelotLattice(FrameworkLattice):
         from ocelot.cpbd.beam import Twiss
         from ocelot.cpbd.optics import periodic_twiss, twiss as ocelot_twiss
 
+        from ocelot.cpbd.optics import lattice_transfer_map
+
         tws0 = Twiss()
         tws0.E = self.reference_energy / 1e9
-        R = self.read_one_turn_map()
+        R = array(lattice_transfer_map(self.lat_obj, tws0.E), dtype=float)
         R[5, 5] = 1.0
         tws0 = periodic_twiss(tws0, R)
         self._periodic = (ocelot_twiss(self.lat_obj, tws0=tws0) or []) if tws0 is not None else []
@@ -567,28 +680,43 @@ class OcelotLattice(FrameworkLattice):
 
     def read_closed_orbit(self):
         """
-        Ocelot's periodic Twiss carries the orbit on its first element.
+        The transverse fixed point of the second-order one-turn map, on momentum.
+
+        Not Ocelot's periodic Twiss: that is linear about the axis, so ignores misalignments.
         """
-        periodic = self._ocelot_periodic()
-        if not periodic:
-            return None
-        first = periodic[0]
-        return array(
-            [first.x, first.xp, first.y, first.yp, 0.0, 0.0], dtype=float
-        )
+        orbit, _ = self._closed_orbit_and_map()
+        if orbit is None:
+            warn(f"Ocelot found no closed orbit for {self.objectname}")
+        return orbit
+
+    def _closed_orbit_and_map(self) -> tuple:
+        """
+        ``(closed orbit, one-turn map linearised about it)``, so off-axis sextupoles
+        reach the tune; ``(None, the map about the axis)`` if there is no closed orbit.
+        """
+        energy = self.reference_energy / 1e9
+        orbit, matrix = _closed_orbit(self.lat_obj, energy, 0.0)
+        if orbit is None:
+            return None, track_turn_with_cavity_drifts(self.lat_obj, energy, np.zeros(6))[1]
+        return orbit, matrix
 
     def read_optics_summary(self) -> dict:
         """
         Ocelot keeps the phase advance on the Twiss objects; chromaticity comes
-        from :meth:`chromaticity`.
+        from :meth:`chromaticity`. The phase advance is about the axis, so gives
+        integer tune; fractional tune is the one-turn map's, about the closed orbit.
         """
+        from ...modules.matrices import fractional_tune
+
         periodic = self._ocelot_periodic()
         if not periodic:
             return {}
-        summary = {
-            "tune_x_total": float(periodic[-1].mux) / (2 * pi),
-            "tune_y_total": float(periodic[-1].muy) / (2 * pi),
-        }
+        matrix = self.read_one_turn_map()
+        summary = {}
+        for plane in "xy":
+            axis = float(getattr(periodic[-1], f"mu{plane}")) / (2 * pi)
+            shift = (fractional_tune(matrix, plane) - axis + 0.5) % 1 - 0.5
+            summary[f"tune_{plane}_total"] = axis + shift
         try:
             summary["chromaticity_x"], summary["chromaticity_y"] = self.chromaticity()
         except Exception as error:
@@ -598,24 +726,16 @@ class OcelotLattice(FrameworkLattice):
     def chromaticity(self, step: float = 1e-4) -> tuple:
         """
         ``(xi_x, xi_y)`` per unit ``dp/p``, by central difference of the tunes at
-        ``p = +-step``, each from the second-order one-turn map linearised about
-        its closed orbit there.
+        ``p = +-step``, each from the one-turn map linearised about its closed
+        orbit there.
         """
-        from numpy import einsum, eye, zeros
-        from numpy.linalg import solve
         from ...modules.matrices import fractional_tune
 
-        B, R, T = turn_map_with_cavity_drifts(self.lat_obj, self.reference_energy / 1e9)
-        B = B.ravel()
         tunes = []
         for p in (step, -step):
-            X = zeros(6)
-            X[5] = p
-            for _ in range(5):  # Newton on the transverse closed orbit
-                J = R + 2 * einsum("ijk,k->ij", T, X)
-                residual = B + R @ X + einsum("ijk,j,k->i", T, X, X) - X
-                X[:4] -= solve(J[:4, :4] - eye(4), residual[:4])
-            J = R + 2 * einsum("ijk,k->ij", T, X)
+            X, J = _closed_orbit(self.lat_obj, self.reference_energy / 1e9, p)
+            if X is None:
+                raise ValueError(f"no closed orbit at dp/p = {p}")
             tunes.append([fractional_tune(J, plane) for plane in "xy"])
         beta0 = self.reference_p0c / self.reference_energy
         return tuple(
@@ -625,17 +745,14 @@ class OcelotLattice(FrameworkLattice):
 
     def read_one_turn_map(self):
         """
-        One-turn map from ``cpbd.optics.lattice_transfer_map`` (analytic, no tracking).
+        One-turn map, linearised about the closed orbit through each element's second-order map.
 
         Returns
         -------
         numpy.ndarray
             The 6x6 map.
         """
-        from ocelot.cpbd.optics import lattice_transfer_map
-
-        energy_gev = self.reference_energy / 1e9
-        return array(lattice_transfer_map(self.lat_obj, energy_gev), dtype=float)
+        return array(self._closed_orbit_and_map()[1], dtype=float)
 
     def post_process(self) -> None:
         """
@@ -648,17 +765,23 @@ class OcelotLattice(FrameworkLattice):
                 if k == "s":
                     v += self.entrance_s
                 twsdat[k].append(v)
-        svals = array(self.get_s_values(at_entrance=False)) + twsdat["s"][0]
-        elems = self.create_drifts().values()
-        zvals = [e.physical.end.z for e in elems]
+        # Ocelot's unset attributes (_pending_emit_x) are None, which HDF5 cannot store
+        twsdat = {k: v for k, v in twsdat.items() if any(x is not None for x in v)}
+        elements = list(self.create_drifts().values())
+        shift = np.cumsum([STEP_BACK_GAP - e.physical.length if e.physical.length < 0 else 0.0 for e in elements])
+        # Ocelot tracks a step back as a short forward drift, so its s runs ahead by shift
+        svals = array(self.get_s_values(at_entrance=False)) + shift + twsdat["s"][0]
+        zvals = [e.physical.end.z for e in elements]
         twsdat['z'] = interp(twsdat["s"], svals, zvals)
-        elem_names = array([e.name for e in elems], dtype="U")
+        elem_names = array([e.name for e in elements], dtype="U")
         if len(elem_names):
             idx = clip(
                 searchsorted(svals, twsdat["s"], side="left"),
                 0,
                 len(elem_names) - 1,
             )
+            twsdat["s"] = list(array(twsdat["s"]) - shift[idx])
+            # encode to bytes: h5py's create_dataset rejects numpy '<U' (and str) arrays
             twsdat['id'] = [str(n).encode("utf-8") for n in elem_names[idx]]
         save_ocelot_twiss_hdf(
             self,
@@ -748,7 +871,8 @@ class OcelotLattice(FrameworkLattice):
 
     def physproc_radiation(self) -> list:
         """
-        One ``SpontanRadEffects`` per dipole, for :meth:`navi_setup`.
+        One :class:`~simba.codes.ocelot.radiation.DipoleRadiation` per dipole, for
+        :meth:`navi_setup`.
 
         ``mean`` gives only energy loss (damping); ``quantum`` adds the excitation an
         equilibrium emittance needs.
@@ -756,13 +880,13 @@ class OcelotLattice(FrameworkLattice):
         Returns
         -------
         list
-            ``(process, element, radius)`` triples, empty when
-            :attr:`radiation` is off.
+            ``(process, start, end, radius)``: each process runs from its dipole's
+            entrance to the next element's. Empty when :attr:`radiation` is off.
         """
         model = self.radiation
         if model in (None, "off"):
             return []
-        from ocelot.cpbd.physics_proc import SpontanRadEffects
+        from .radiation import DipoleRadiation
 
         out = []
         for name in self.names:
@@ -777,18 +901,14 @@ class OcelotLattice(FrameworkLattice):
                 continue
             if not angle or not length:
                 continue
-            out.append(
-                (
-                    SpontanRadEffects(
-                        type="dipole",
-                        radius=abs(length / angle),
-                        energy_loss=True,
-                        quant_diff=(model == "quantum"),
-                    ),
-                    self.lat_obj.sequence[self.names.index(name)],
-                    abs(length / angle),
-                )
-            )
+            sequence = self.lat_obj.sequence
+            index = self.names.index(name)
+            if index + 1 == len(sequence):
+                warn(f"Ocelot cannot radiate in {name}: nothing follows it to end the process at")
+                continue
+            bend = sequence[index]  # its own angle, so (1 + h x) is in Ocelot's frame
+            proc = DipoleRadiation(bend.angle / bend.l, quantum=model == "quantum")
+            out.append((proc, bend, sequence[index + 1], abs(length / angle)))
         return out
 
     def navi_setup(
@@ -798,6 +918,7 @@ class OcelotLattice(FrameworkLattice):
         beam_turn: int | None = None,
         reference_energy: float | None = None,
         pass_index: int | None = None,
+        pending: list | None = None,
     ) -> "Navigator":
         """
         A ``Navigator`` with this pass's physics processes (space charge, CSR, wakes,
@@ -817,6 +938,9 @@ class OcelotLattice(FrameworkLattice):
         pass_index: int, optional
             0-based pass, for the written beams' ``t`` (see :meth:`reference_time`);
             None keeps Ocelot's own clock, as in a linac
+        pending: list, optional
+            Collects the screens' beams for converting after the pass, instead of
+            during it; see :class:`~simba.codes.ocelot.savebeamopenpmd.SaveBeamOpenPMD`
 
         Returns
         -------
@@ -825,6 +949,7 @@ class OcelotLattice(FrameworkLattice):
         """
         from ocelot import Twiss
         from .navigator import PassNavigator
+        from ocelot.cpbd.physics_proc import PhysProc
         from .savebeamopenpmd import SaveBeamOpenPMD
         from .mbi import MBI
         navi_processes = []
@@ -837,27 +962,23 @@ class OcelotLattice(FrameworkLattice):
                 navi_processes += [proc]
                 navi_locations_start += [loc]
                 navi_locations_end += [loc]
-        if self.lsc and self.lsc_enable:
+        space_charge_3d = self.space_charge_mode == "3d"
+        if self.lsc and self.lsc_enable and not space_charge_3d:
             lsc = self.physproc_lsc()
             navi_processes += [lsc]
             navi_locations_start += [self.lat_obj.sequence[0]]
             navi_locations_end += [self.lat_obj.sequence[-1]]
         space_charge_set = False
         csr_set = False
-        if (
-            "charge" in self.file_block
-            and "space_charge_mode" in self.file_block["charge"]
-            and str(self.file_block["charge"]["space_charge_mode"]).lower() == "3d"
-        ):
-            gridsize = self.grids.get_grid_sizes(len(self.global_parameters["beam"].x))
-            g1 = self.sc_grid if hasattr(self, "sc_grid") else gridsize
+        if space_charge_3d:
+            g1 = self.sc_grid or self.grids.get_grid_sizes(len(self.global_parameters["beam"].x))
             grids = [g1 for _ in range(3)]
             sc = self.physproc_sc(grids)
             navi_processes += [sc]
             navi_locations_start += [self.lat_obj.sequence[0]]
             navi_locations_end += [self.lat_obj.sequence[-1]]
             space_charge_set = True
-        if "csr" in list(self.file_block.keys()) and self.csr_enable:
+        if self.csr_enable and self.dipoles:
             csr, start, end = self.physproc_csr()
             for i in range(len(csr)):
                 navi_processes += [csr[i]]
@@ -885,19 +1006,14 @@ class OcelotLattice(FrameworkLattice):
                 self.mbi_navi, self.lat_obj.sequence[0], self.lat_obj.sequence[-1]
             )
         for name, obj in self.elements.items():
-            fieldstr = None
-            if "cavity" in obj.hardware_type.lower():
-                fieldstr = "wakefield_definition"
-            elif "wake" in obj.hardware_type.lower():
-                fieldstr = "field_definition"
+            field = getattr(getattr(obj, "simulation", None), "wakefield_definition", None)
             if (
-                fieldstr is not None
+                any(kind in obj.hardware_type.lower() for kind in ("cavity", "wake"))
                 and self.wakefield_enable
-                and getattr(obj.simulation, fieldstr) is not None
+                and getattr(obj.simulation, "wakefield_enable", True)
+                and field is not None
             ):
-                wake, w_ind = self.physproc_wake(
-                    name, getattr(obj.simulation, fieldstr), obj.cavity.n_cells
-                )
+                wake, w_ind = self.physproc_wake(name, field, wake_weight(obj, self._wake_map(obj, field)))
                 navi_processes += [wake]
                 navi_locations_start += [self.lat_obj.sequence[w_ind]]
                 navi_locations_end += [self.lat_obj.sequence[w_ind + 1]]
@@ -915,24 +1031,46 @@ class OcelotLattice(FrameworkLattice):
                 navi_processes += [self.physproc_beamtransform(tws=twsobj)]
                 navi_locations_start += [self.lat_obj.sequence[self.names.index(name)]]
                 navi_locations_end += [self.lat_obj.sequence[self.names.index(name)]]
+            if (
+                obj.hardware_type.lower() == "wiggler"
+                and getattr(obj, "laser", None) is not None
+                and obj.laser.peak_power
+            ):
+                from .laserheater import WigglerLaserModulator
+
+                i = self.names.index(name)
+                navi_processes += [WigglerLaserModulator(obj)]
+                navi_locations_start += [self.lat_obj.sequence[i]]
+                navi_locations_end += [self.lat_obj.sequence[i + 1]]
         sval_in = self.section_s_values(at_entrance=True)
         sval_out = self.section_s_values(at_entrance=False)
-        for bend, loc, _ in self.physproc_radiation():
+        for bend, start, end, _ in self.physproc_radiation():
             navi_processes += [bend]
-            navi_locations_start += [loc]
-            navi_locations_end += [loc]
-        recorded = self.screens_and_markers_and_bpms + self.apertures
+            navi_locations_start += [start]
+            navi_locations_end += [end]
+        if pass_index is None and write_beams:  # a linac: the reference's time of flight, element by element, as Ocelot gains energy
+            sequence = self.lat_obj.sequence
+            clock = reference_clock(
+                [e.l for e in sequence], [1e9 * e.element.create_delta_e(e.l) for e in sequence],
+                self.rest_energy, self.reference_start,
+            )
 
         def t_reference(s):
             if pass_index is None:
-                return None
+                return float(np.interp(self.entrance_s + s, *clock))
             return self.reference_time(s, pass_index)
 
         file_turn = turn if self.bundles_turns else None
-        for w in recorded if write_beams else []:
-            if w.name == self.names[-1] or not self.writes_output(w.name):
+        apertures = self.apertures
+        for w in self.screens_and_markers_and_bpms + apertures if write_beams else []:
+            if w.name in (self.names[-1], self.start):
                 continue
             loc = self.lat_obj.sequence[self.names.index(w.name)]
+            navi_locations_start += [loc]
+            navi_locations_end += [loc]
+            if w in apertures or not self.writes_output(w.name):
+                navi_processes += [PhysProc()]
+                continue
             navi_processes += [
                 SaveBeamOpenPMD(
                     filename=self.output_beam_file(w.name),
@@ -943,10 +1081,9 @@ class OcelotLattice(FrameworkLattice):
                     beam_turn=beam_turn,
                     t_reference=t_reference(sval_in[w.name]),
                     file_turn=file_turn,
+                    pending=pending,
                 )
             ]
-            navi_locations_start += [loc]
-            navi_locations_end += [loc]
         if write_beams:
             loc = self.lat_obj.sequence[-1]
             navi_processes += [
@@ -954,15 +1091,16 @@ class OcelotLattice(FrameworkLattice):
                     filename=self.output_beam_file(self.names[-1]),
                     global_parameters=self.global_parameters,
                     zstart=self.end_object.physical.end.z,
-                    sstart=self.entrance_s + sval_out[self.end],
+                    sstart=self.entrance_s + sval_out[self.end_name],
                     ref_idx=self.ref_idx,
                     beam_turn=beam_turn,
-                    t_reference=t_reference(sval_out[self.end]),
+                    t_reference=t_reference(sval_out[self.end_name]),
                     file_turn=file_turn,
                 )
             ]
             navi_locations_start += [loc]
             navi_locations_end += [loc]
+        navi.activate_apertures()
         navi.add_physics_processes(
             navi_processes, navi_locations_start, navi_locations_end
         )
@@ -1014,6 +1152,9 @@ class OcelotLattice(FrameworkLattice):
         from ocelot.cpbd.sc import LSC
         lsc = LSC()
         lsc.smooth_param = self.smooth_param
+        lsc.step_profile = self.lsc_step_profile
+        if self.lsc_bounds is not None:
+            lsc.bounds = list(self.lsc_bounds)
         return lsc
 
     def physproc_sc(self, grids: List[int]) -> "SpaceCharge":
@@ -1030,7 +1171,7 @@ class OcelotLattice(FrameworkLattice):
         SpaceCharge
         """
         from ocelot.cpbd.sc import SpaceCharge
-        sc = SpaceCharge(step=1)
+        sc = SpaceCharge(step=self.sc_step)
         sc.nmesh_xyz = grids
         sc.random_mesh = self.random_mesh
         return sc
@@ -1038,48 +1179,88 @@ class OcelotLattice(FrameworkLattice):
     def physproc_csr(self) -> tuple:
         """
         Ocelot ``CSR`` physics processes between the ``csr`` block's ``start`` and
-        ``end`` elements, or over the whole lattice if they are not given.
+        ``end`` elements, or else over each group of bends (:meth:`csr_regions`).
 
         Returns
         -------
         tuple
             Lists of the processes, their start elements and their end elements
         """
-        csrlist = []
-        stlist = []
-        enlist = []
         from ocelot.cpbd.csr import CSR
-        block = self.file_block.get("csr", {})
-        if ("start" in list(block.keys())) and ("end" in list(block.keys())):
-            start = block["start"]
-            st = [start] if isinstance(start, str) else start
-            end = block["end"]
-            en = [end] if isinstance(end, str) else end
-            for i in range(len(st)):
-                stelem = self.lat_obj.sequence[self.names.index(st[i])]
-                enelem = self.lat_obj.sequence[self.names.index(en[i])]
-                csr = CSR()
-                csr.n_bin = self.nbin_csr
-                csr.m_bin = self.mbin_csr
-                csr.sigma_min = self.sigmamin_csr
-                csrlist.append(csr)
-                stlist.append(stelem)
-                enlist.append(enelem)
+        from ocelot.cpbd.elements import Cavity
+        block = self.file_block.get("csr") or {}
+        if "start" in block and "end" in block:
+            st = [block["start"]] if isinstance(block["start"], str) else block["start"]
+            en = [block["end"]] if isinstance(block["end"], str) else block["end"]
+            sequence = self.lat_obj.sequence
+            regions = [
+                (sequence[self.names.index(s)], sequence[self.names.index(e)])
+                for s, e in zip(st, en)
+            ]
         else:
+            regions = self.csr_regions()
+        csrlist = []
+        sequence = self.lat_obj.sequence
+        for start, _ in regions:
             csr = CSR()
-            csr.n_bin = self.nbin_csr
+            csr.n_bin = self.nbin_csr or self.csr_bins
             csr.m_bin = self.mbin_csr
             csr.sigma_min = self.sigmamin_csr
-            csrlist = [csr]
-            stlist = [self.lat_obj.sequence[0]]
-            enlist = [self.lat_obj.sequence[-1]]
-        return csrlist, stlist, enlist
+            csr.traj_step = self.csr_traj_step
+            csr.apply_step = self.csr_apply_step
+            csr.energy = float(self.pin.E) + sum(
+                e.v * np.cos(e.phi * np.pi / 180.0)
+                for e in sequence[: sequence.index(start)] if isinstance(e, Cavity)
+            )
+            csrlist.append(csr)
+        return csrlist, [r[0] for r in regions], [r[1] for r in regions]
+
+    def csr_regions(self) -> list:
+        """
+        ``(start, end)`` elements of each run of bends: from the element after the
+        cavity before it (or the start) to the element before the next cavity (or the
+        end), so the CSR in the drifts after a chicane is kept, and Ocelot sees the
+        straight approach, without which the entrance transient is low. An undulator
+        stays in: Ocelot's CSR tracks through it given the energy (:meth:`physproc_csr`).
+        """
+        from ocelot.cpbd.elements import Bend, Cavity, RBend, SBend, TDCavity, TWCavity
+        regions, start, after_cavity = [], None, 0
+        sequence = self.lat_obj.sequence
+        for i, element in enumerate(sequence):
+            if isinstance(element, (Cavity, TWCavity, TDCavity)):
+                if start is not None:
+                    regions.append((sequence[start], sequence[i - 1]))
+                start, after_cavity = None, i + 1
+            elif start is None and isinstance(element, (Bend, SBend, RBend)) and element.angle:
+                start = after_cavity
+        if start is not None:
+            regions.append((sequence[start], sequence[-1]))
+        return regions
+
+    def _wake_map(self, element, field: FieldMap | str) -> FieldMap | str:
+        """
+        The wake as a FieldMap, read from its file if need be, for its
+        ``reference_length``; a file that can't be read has none, so it stays a path.
+        """
+        if not isinstance(field, str):
+            return field
+        from laura.translator.utils.functions import expand_substitution
+
+        filename = expand_substitution(element, field, self.global_parameters["master_lattice"])
+        try:
+            return FieldMap(filename=filename)
+        except Exception as exc:
+            warn(exceptions.UnreadableWakeWarning(
+                self.objectname, element.name, filename, exc, "Ocelot",
+                outcome="reads it itself, once per cell whatever its reference_length",
+            ))
+            return field
 
     def physproc_wake(
             self,
             name: str,
             loc: FieldMap | str,
-            ncell: int,
+            weight: float,
     ) -> tuple:
         """
         An Ocelot ``Wake`` physics process for an element's wakefield.
@@ -1089,9 +1270,10 @@ class OcelotLattice(FrameworkLattice):
         name: str
             Name of the element with the wake
         loc: :class:`~laura.translator.utils.fields.FieldMap` or str
-            The wake, or its file; a FieldMap is written as an ASTRA file first
-        ncell: int
-            Number of cells; multiplies the wake
+            The wake, or its file; a FieldMap is written as an Ocelot wake table first
+        weight: float
+            Number of wake tables the element adds up to (see
+            :func:`~simba.framework_objects.wake_weight`); multiplies the wake
 
         Returns
         -------
@@ -1100,15 +1282,14 @@ class OcelotLattice(FrameworkLattice):
         """
         from ocelot.cpbd.wake3D import Wake, WakeTable
         if isinstance(loc, FieldMap):
-            loc = loc.write_field_file(code="astra")
-        subdir = self.global_parameters["master_subdir"]
-        fname = subdir + '/' + os.path.basename(loc).replace('.hdf5', '.astra')
+            loc = loc.write_field_file(code="ocelot")
+        fname = ocelot_wake_file(self.global_parameters["master_subdir"], loc)
         wake = Wake(
-            step=100,
+            step=1,
             w_sampling=self.wake_sampling,
             filter_order=self.wake_filter,
         )
-        wake.factor = ncell * self.wake_factor
+        wake.factor = weight * self.wake_factor
         wake.wake_table = WakeTable(fname)
         w_ind = self.names.index(name)
         return wake, w_ind
@@ -1133,12 +1314,12 @@ class OcelotLattice(FrameworkLattice):
         return BeamTransform(tws=tws)
 
 
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
+        "frameworkLattice": "FrameworkLattice",
+        "getGrids": "GetGrids",
         "ocelotLattice": "OcelotLattice",
     },
 )

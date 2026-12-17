@@ -1,8 +1,8 @@
+from simba._compat import deprecated_kwargs
 import os
 import h5py
 import numpy as np
 import re
-from simba._compat import deprecated_kwargs
 from .. import constants
 
 def cumtrapz(x=[], y=[]):

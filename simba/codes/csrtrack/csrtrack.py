@@ -3,12 +3,13 @@ SIMBA CSRTrack module: writes CSRTrack input files and converts their output. Se
 
     .. _CSRTrack manual: https://www.desy.de/xfel-beam/csrtrack/files/CSRtrack_User_Guide_(actual).pdf
 """
+from simba._compat import deprecated_aliases
 
 from pydantic import Field
 from ...framework_objects import FrameworkLattice
 from ...framework_helper_functions import save_file
 from ...modules import beams as rbf
-from typing import Dict, List, Any
+from typing import Dict, List, Any, ClassVar
 from laura.translator.converters.codes.csrtrack import (
     CsrTrackParticles,
     CsrTrackForces,
@@ -20,7 +21,6 @@ from laura.translator.converters.codes.csrtrack import (
 
 class CsrTrackLattice(FrameworkLattice):
     """A :class:`~simba.framework_objects.FrameworkLattice` written as a CSRTrack input file."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "postProcess": "post_process",
         "preProcess": "pre_process",
@@ -30,6 +30,8 @@ class CsrTrackLattice(FrameworkLattice):
 
     code: str = "csrtrack"
     """String indicating the lattice object type"""
+
+    supports_csr: ClassVar[bool] = True
 
     particle_definition: str = ""
     """String representing the initial particle distribution"""
@@ -75,8 +77,11 @@ class CsrTrackLattice(FrameworkLattice):
         )
 
     def set_csr_mode(self) -> None:
-        """Set the ``forces`` header from ``csr: csr_mode``: "3D" is ``csr_g_to_p``, "1D" is ``projected``, unset is none."""
-        if "csr" in self.file_block and "csr_mode" in self.file_block["csr"]:
+        """
+        Set the ``forces`` header from ``csr: csr_mode``: "3D" is ``csr_g_to_p``, "1D" is ``projected``,
+        unset (or :attr:`csr_enable` off) is none.
+        """
+        if self.csr_enable and "csr_mode" in (self.file_block.get("csr") or {}):
             if self.file_block["csr"]["csr_mode"] == "3D":
                 self.csrtrack_headers["forces"] = CsrTrackForces(type="csr_g_to_p")
             elif self.file_block["csr"]["csr_mode"] == "1D":
@@ -109,7 +114,7 @@ class CsrTrackLattice(FrameworkLattice):
         return self.section.to_csrtrack()
 
     def write(self) -> str:
-        """Write :meth:`write_elements` to ``<master_subdir>/csrtrk.in``."""
+        """Write :meth:`writeElements` to ``<master_subdir>/csrtrk.in``."""
         code_file = self.global_parameters["master_subdir"] + "/csrtrk.in"
         save_file(code_file, self.write_elements())
 
@@ -164,12 +169,12 @@ class CsrTrackLattice(FrameworkLattice):
         )
 
 
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
         "csrtrackLattice": "CsrTrackLattice",
+        "frameworkLattice": "FrameworkLattice",
+        "saveFile": "save_file",
     },
 )

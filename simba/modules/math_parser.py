@@ -24,8 +24,6 @@ class MathParser(DeprecatedMethodAliases):
        data['theta'] =0.0
        assert parser.parse('r*cos(theta)') == 3.4
     """
-
-
     _DEPRECATED_METHOD_ALIASES = {
         "_Name": "_name",
     }

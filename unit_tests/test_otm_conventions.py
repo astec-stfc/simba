@@ -50,7 +50,7 @@ def xsuite_drift(pc):
     line = xt.Line(elements=[xt.Drift(length=L)])
     line.particle_ref = xt.Particles(p0c=pc, mass0=MC2)
     line.build_tracker()
-    result = line.compute_R_matrix(particle_on_co=line.particle_ref.copy())
+    result = line.get_R_matrix(particle_on_co=line.particle_ref.copy())
     return np.asarray(result["R_matrix"], dtype=float)
 
 
@@ -263,7 +263,7 @@ def test_the_ordered_product_matches_xsuite():
     line.particle_ref = xt.Particles(p0c=PC_SLOW, mass0=MC2)
     line.build_tracker()
     expected = np.asarray(
-        line.compute_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
+        line.get_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
     )
     got = ordered_product(madx_drift_and_dipole(PC_SLOW))
     assert np.allclose(got[:4, :4], expected[:4, :4], atol=1e-9)
@@ -282,7 +282,7 @@ def test_normalising_matches_xsuite_in_every_term():
     line.particle_ref = xt.Particles(p0c=PC_SLOW, mass0=MC2)
     line.build_tracker()
     expected = np.asarray(
-        line.compute_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
+        line.get_R_matrix(particle_on_co=line.particle_ref.copy())["R_matrix"]
     )
     e_tot = np.sqrt(PC_SLOW**2 + MC2**2)
     ocelot = lattice_transfer_map(

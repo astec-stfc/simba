@@ -14,7 +14,7 @@ import simba.framework as fw
 import simba.framework_lattices as lattices
 import simba.modules.beams as rbf
 import simba.modules.twiss as rtf
-from helpers import needs_elegant, skip_missing
+from helpers import BMAD_SO, needs_elegant, skip_missing, use_local_bmad
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Marker, Quadrupole
@@ -24,9 +24,17 @@ from simba.framework_objects import FrameworkLattice
 from simba.modules import constants
 
 TURNS = 4
-RING_CODES = ["elegant", "xsuite", "madx", "ocelot"]
+RING_CODES = ["elegant", "xsuite", "madx", "ocelot", "impactx"]
 END_Z = 3.25 + 1.0
-BMAD_SO = os.path.expanduser("~/Documents/bmad-ecosystem/production/lib/libtao.so")
+TURN_CODES = RING_CODES + ["bmad"]
+"""Codes that write the line's end every turn; Bmad writes its other screens on the last turn only."""
+
+
+def _recorded(code, element):
+    """The turns ``element`` is written on, writing every turn."""
+    if code == "bmad" and element != "M3":
+        return [TURNS]
+    return list(range(1, TURNS + 1))
 
 
 def _machine(tmp_path):
@@ -68,9 +76,15 @@ def _machine(tmp_path):
 
 @pytest.fixture(scope="module")
 def seed_beam(tmp_path_factory):
-    """Generated once, as ``frameworkGenerator`` is unseeded. At s = 100 m,
-    so an s taken from it rather than the lattice shows."""
+    """Generated once, from a fixed seed: ``frameworkGenerator`` draws from NumPy's
+    global generator, so an unseeded beam depends on the draws of every test before
+    it, and ``test_the_reference_is_the_incoming_beams_before_sampling`` fails for a
+    beam whose every-other-particle mean is within 1e-6 of the full mean (about 3 %
+    of beams; seed 3 gives 2.6e-5). The global state is put back afterwards.
+    At s = 100 m, so an s taken from it rather than the lattice shows."""
     directory = tmp_path_factory.mktemp("seed")
+    state = np.random.get_state()
+    np.random.seed(3)
     FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
@@ -80,6 +94,7 @@ def seed_beam(tmp_path_factory):
         gaussian_cutoff_px=3, gaussian_cutoff_py=3, gaussian_cutoff_pz=3,
         charge=1e-15, number_of_particles=64,
     ).write()
+    np.random.set_state(state)
     path = os.path.join(str(directory), "M1.openpmd.hdf5")
     beam = _read(path)
     beam.s = 100.0
@@ -114,6 +129,8 @@ def _framework(tmp_path, code, tracking, seed_beam, inputs=None):
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
     framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
+    if code == "bmad":
+        use_local_bmad(framework)
     return framework
 
 
@@ -156,27 +173,27 @@ def runs(tmp_path_factory, seed_beam):
     return get
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 @pytest.mark.parametrize("element", ["MID", "M3"])
 def test_a_marker_is_recorded_on_every_turn(code, element, runs):
-    assert _turns(runs(code), element) == list(range(1, TURNS + 1)), code
+    assert _turns(runs(code), element) == _recorded(code, element), code
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 def test_no_file_is_written_per_turn(code, runs):
     subdir = runs(code)
     per_turn = re.compile(rf"{SEPARATOR}\d+\.")
     assert not [name for name in os.listdir(subdir) if per_turn.search(name)]
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 def test_each_turn_says_its_turn(code, runs):
     subdir = runs(code)
-    for turn in range(1, TURNS + 1):
+    for turn in _recorded(code, "MID"):
         assert _turn(subdir, "MID", turn).turn == turn
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 @pytest.mark.parametrize(
     "tracking, turns, last",
     [({}, list(range(1, TURNS + 1)), TURNS), ({"write_turns": False}, [], TURNS), ({"turns": 1}, [], 1)],
@@ -189,7 +206,7 @@ def test_the_end_of_the_line_reads_as_its_last_turn(code, tracking, turns, last,
     assert _read(os.path.join(subdir, "M3.openpmd.hdf5")).turn == last
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 @pytest.mark.parametrize(
     "tracking",
     [{}, {"write_turns": False}, {"turns": 1}],
@@ -203,36 +220,38 @@ def test_the_input_beam_is_not_overwritten(code, tracking, runs, seed_beam):
 
 
 @needs_elegant
-@pytest.mark.parametrize("code", [c for c in RING_CODES if c != "elegant"])
+@pytest.mark.parametrize("code", [c for c in TURN_CODES if c != "elegant"])
 @pytest.mark.parametrize("element", ["MID", "M3"])
 def test_every_code_records_the_same_turn_as_elegant(code, element, runs):
     """The mismatched beam's size changes turn to turn; each code's turn ``k``
     must be nearest elegant's. Nearest, as MAD-X's thin lenses are up to 4%
     out, as far as one turn is from the next."""
-    def sizes(subdir):
+    def sizes(subdir, turns):
         return np.array([
             [
                 _turn(subdir, element, turn).sigmas.sigma_x.val,
                 _turn(subdir, element, turn).sigmas.sigma_y.val,
             ]
-            for turn in range(1, TURNS + 1)
+            for turn in turns
         ])
 
-    ours, theirs = sizes(runs(code)), sizes(runs("elegant"))
-    for turn in range(TURNS):
-        distance = np.linalg.norm((theirs - ours[turn]) / theirs, axis=1)
-        assert np.argmin(distance) == turn, (code, element, turn + 1, distance)
+    turns = _recorded(code, element)
+    ours, theirs = sizes(runs(code), turns), sizes(runs("elegant"), range(1, TURNS + 1))
+    for turn, size in zip(turns, ours):
+        distance = np.linalg.norm((theirs - size) / theirs, axis=1)
+        assert np.argmin(distance) == turn - 1, (code, element, turn, distance)
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 def test_each_turn_tracks_on_from_the_last(code, runs):
-    """Not the input beam again; and a size that changes turn to turn is what
-    lets the test above tell the turns apart."""
+    """Not the input beam again: each particle has moved on from the turn before.
+
+    Not the bunch's size, which the unseeded beam can leave all but unchanged from one
+    turn to the next."""
     subdir = runs(code)
-    sizes = [
-        _turn(subdir, "MID", turn).sigmas.sigma_x.val for turn in range(1, TURNS + 1)
-    ]
-    assert np.min(np.abs(np.diff(sizes)) / sizes[0]) > 1e-2
+    x = [np.asarray(_turn(subdir, "M3", turn).x.val) for turn in range(1, TURNS + 1)]
+    steps = [np.max(np.abs(b - a)) / np.std(a) for a, b in zip(x, x[1:])]
+    assert min(steps) > 1e-2
 
 
 @pytest.mark.parametrize("tracking", [{}, {"turns": 1}], ids=["turns", "one_turn"])
@@ -299,9 +318,11 @@ def test_xsuite_reads_back_the_total_momentum_as_cp(runs):
     np.testing.assert_allclose(cp, total[alive], rtol=1e-12)
 
 
-def test_madx_programs_a_sliced_quadrupole_as_xsuite_does(tmp_path, seed_beam):
-    program = {"element": "QUAD1F", "parameter": "k1",
-               "turns": [1, TURNS], "values": [-1.05, -0.9]}
+def test_madx_and_impactx_program_a_quadrupole_as_xsuite_does(tmp_path, seed_beam):
+    def program(code):
+        # ``parameter`` is the code's own name for it
+        return {"element": "QUAD1F", "parameter": "k" if code == "impactx" else "k1",
+                "turns": [1, TURNS], "values": [-1.05, -0.9]}
 
     def sizes(code, **extra):
         subdir = _track(
@@ -313,11 +334,12 @@ def test_madx_programs_a_sliced_quadrupole_as_xsuite_does(tmp_path, seed_beam):
         ])
 
     effect = {
-        code: sizes(code, programs=[program]) - sizes(code)
-        for code in ("madx", "xsuite")
+        code: sizes(code, programs=[program(code)]) - sizes(code)
+        for code in ("madx", "xsuite", "impactx")
     }
     assert np.min(np.abs(effect["xsuite"])) > 5e-6
     np.testing.assert_allclose(effect["madx"], effect["xsuite"], rtol=0.1)
+    np.testing.assert_allclose(effect["impactx"], effect["xsuite"], rtol=1e-3)
 
 
 @pytest.mark.parametrize("block, name", [
@@ -398,9 +420,13 @@ CAN = {
                "nsuperperiods"},
     "madx": {"turns", "periodic", "frequency_map", "dynamic_aperture", "programs", "ramp",
              "nsuperperiods", "single_particle"},
-    # single-pass here, so no turns to ramp over; its scans track a turn at a
-    # time through Tao, measured in test_bmad_turn_handback.py
-    "bmad": {"periodic", "frequency_map", "dynamic_aperture", "radiation", "programs"},
+    "impactx": {"turns", "periodic", "frequency_map", "dynamic_aperture", "nsuperperiods", "radiation",
+                "programs", "ramp"},
+    # turns through long_term_tracking; its scans track a turn at a time through
+    # Tao, measured in test_bmad_turn_handback.py
+    "bmad": {"turns", "periodic", "frequency_map", "dynamic_aperture", "radiation", "programs", "ramp"},
+    # circular mode, round a line that closes geometrically
+    "bdsim": {"turns"},
 }
 LATTICES = {
     cls.model_fields["code"].default: cls
@@ -426,7 +452,7 @@ def test_the_codes_that_can_are_read_off_the_codes(flag):
     assert sentence.count(",") + sentence.count(" and ") == len(can) - 1
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 @pytest.mark.parametrize("element", ["MID", "M3"])
 def test_every_code_writes_the_input_charge(code, element, runs, seed_beam):
     """No particle is lost here. Xsuite's was ``sum(q0)``, -1 C a particle."""
@@ -482,6 +508,19 @@ def test_xsuite_drops_its_lost_particles():
     assert np.shape(beam.z.val) == (3,)
 
 
+def test_xsuite_reads_a_monitor_with_zero_filled_lost_rows():
+    """A screen's monitor zero-fills particles lost upstream (gamma0 = 0): xtrack refused the whole beam."""
+    pytest.importorskip("xtrack")
+    payload = _xsuite_with_losses([]).to_dict()
+    for key, value in payload.items():
+        if np.ndim(value) == 1 and len(value) == 4:
+            payload[key] = np.asarray(value).copy()
+            payload[key][3] = 0
+    beam = rbf.Beam()
+    rbf.xsuite.read_xsuite_beam_file(beam, payload)
+    np.testing.assert_array_equal(beam.x.val, [0.0, 1e-4, 2e-4])
+
+
 @pytest.mark.parametrize("lost, index, found", [([1], 2, 1), ([1], 1, None), ([], 2, 2)])
 def test_xsuite_finds_the_reference_by_its_id(lost, index, found):
     """Lost particles move to the end, so it is found by ``particle_id``; a
@@ -500,7 +539,7 @@ def test_xsuite_without_a_reference_has_one_z_per_particle():
     assert np.shape(beam.z.val) == (4,)
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 def test_s_is_the_lattices_not_the_incoming_beams(code, runs):
     subdir = runs(code)
     middle = _turn(subdir, "MID", TURNS)
@@ -515,8 +554,59 @@ def test_s_is_the_lattices_not_the_incoming_beams(code, runs):
 )
 def test_the_start_is_never_written(name, turns, writes):
     """Its file is the incoming beam; in a ring its turns are the end's."""
-    line = SimpleNamespace(start="M1", turns=turns)
+    line = SimpleNamespace(
+        start="M1", end="M3", end_name="M3", turns=turns, global_parameters={}, elements={}
+    )
     assert FrameworkLattice.writes_output(line, name) is writes
+
+
+@pytest.mark.parametrize("end_beams_only", [False, True])
+@pytest.mark.parametrize(
+    "name, end, writes",
+    [
+        ("SCR", "END", {False: True, True: False}),
+        ("BPM", "END", {False: False, True: False}),
+        ("END", "END", {False: True, True: True}),
+        ("BPM", "BPM", {False: True, True: True}),
+    ],
+)
+def test_bpms_and_end_beams_only(name, end, writes, end_beams_only):
+    """No beam at a BPM; with ``end_beams_only``, only at the end; the end always, BPM or not."""
+    elements = {
+        "SCR": SimpleNamespace(hardware_type="Screen"),
+        "BPM": SimpleNamespace(hardware_type="Beam_Position_Monitor"),
+        "END": SimpleNamespace(hardware_type="Marker"),
+    }
+    line = SimpleNamespace(
+        start="M1", end=end, end_name=end, elements=elements,
+        global_parameters={"end_beams_only": end_beams_only},
+    )
+    assert FrameworkLattice.writes_output(line, name) is writes[end_beams_only]
+
+
+def test_end_beams_only_set_later_writes_less_but_keeps_ocelots_steps(tmp_path, seed_beam, monkeypatch):
+    """Every beam writer is a kick, and a kick ends a step, so a screen not written keeps a kick
+    that does nothing; the setting also reaches lines loaded before it was set."""
+    from simba.codes.ocelot.ocelot import OcelotLattice
+
+    framework = _framework(tmp_path, "ocelot", {}, seed_beam)
+    lattice = framework.lattice_objects["FODO"]
+    monkeypatch.setattr(OcelotLattice, "reference_p0c", property(lambda self: 1e9))  # no beam read
+    lattice.tw_focusing = False
+    lattice.reference_start = (0.0, 0.0, 1e9)
+    lattice.write_elements()
+
+    def kicks():
+        navi = lattice.navi_setup(write_beams=True)
+        return [(p.indx0, type(p).__name__) for p in navi.process_table.kick_proc_list]
+
+    written = kicks()
+    framework.end_beams_only = True
+    assert lattice.global_parameters["end_beams_only"] is True
+    assert lattice.output_elements == []
+    unwritten = kicks()
+    assert [i for i, _ in unwritten] == [i for i, _ in written]
+    assert ("SaveBeamOpenPMD" in dict(written).values()) and (set(dict(unwritten).values()) == {"PhysProc", "SaveBeamOpenPMD"})
 
 
 @pytest.mark.parametrize(
@@ -755,22 +845,22 @@ def _clock(seed_beam, element_s, turn):
     return float(np.mean(beam.t.val)) + ((turn - 1) * END_Z + element_s) / (beta0 * c)
 
 
-@pytest.mark.parametrize("code", RING_CODES)
+@pytest.mark.parametrize("code", TURN_CODES)
 @pytest.mark.parametrize("element, element_s", [("MID", 2.0), ("M3", END_Z)])
 def test_t_is_on_the_reference_clock(code, element, element_s, runs, seed_beam):
     """The centroid moves 8 fs off the reference in four turns, as in elegant."""
     subdir = runs(code)
-    for turn in range(1, TURNS + 1):
+    for turn in _recorded(code, element):
         t = _turn(subdir, element, turn).t.val
         clock = _clock(seed_beam, element_s, turn)
         assert float(np.mean(t)) == pytest.approx(clock, abs=2e-14), (code, turn)
 
 
 @needs_elegant
-@pytest.mark.parametrize("code", [c for c in RING_CODES if c != "elegant"])
+@pytest.mark.parametrize("code", [c for c in TURN_CODES if c != "elegant"])
 @pytest.mark.parametrize("element", ["MID", "M3"])
 def test_every_code_gives_each_particle_the_t_elegant_does(code, element, runs):
-    for turn in range(1, TURNS + 1):
+    for turn in _recorded(code, element):
         ours = _turn(runs(code), element, turn).t.val
         theirs = _turn(runs("elegant"), element, turn).t.val
         np.testing.assert_allclose(ours, theirs, rtol=0, atol=1e-15)
@@ -838,3 +928,50 @@ def test_xsuite_zeta_scales_with_beta0():
     line = _Clocked("xsuite")
     late = line.reference_time(1.5, 1) + 1e-12
     assert line.time_to_native(late, 1.5, 1) == pytest.approx(-0.95 * 299792458.0 * 1e-12)
+
+
+def test_xsuite_on_the_gpu_hands_the_conversion_workers_cpu_data(tmp_path, seed_beam, monkeypatch):
+    """A forked worker cannot use CUDA, so what it converts must already be numpy: a
+    monitor copied to the CPU still has its data on the GPU."""
+    skip_missing("xsuite")
+    from simba.codes.xsuite.xsuite import has_cupy, XsuiteLattice
+
+    if not has_cupy:
+        pytest.skip("no GPU")
+    items = []
+
+    def convert_outputs(self, convert, outputs):
+        items.extend(outputs)
+        for output in outputs:
+            convert(output)
+
+    monkeypatch.setattr(XsuiteLattice, "convert_outputs", convert_outputs)
+    framework = _framework(tmp_path, "xsuite", {"turns": 2, "context": "gpu"}, seed_beam)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        framework.track()
+    assert items
+    for _, data in items:
+        assert isinstance(data, dict) and isinstance(data["x"], np.ndarray)
+
+
+def test_sampling_takes_every_per_particle_array():
+    """Sampling went through a fixed list of keys and skipped any it could not
+    slice: `clock` (one per particle on an ASTRA beam) was not in the list, and a
+    unitless `nmacro` array failed, so both stayed the full beam's length."""
+    from simba.modules.units import UnitValue
+    beam = FrameworkGenerator(
+        initial_momentum=5e6, sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
+        sigma_z=1e-3, sigma_pz=1e3, charge=100e-12, number_of_particles=400,
+    ).generate()
+    n = len(beam.x)
+    beam.particles.clock = UnitValue(np.arange(n, dtype=float), "s")
+    beam.particles.nmacro = np.full(n, 3.0)
+    every_fourth = SimpleNamespace(sample_interval=4)
+    every_fourth.sampled_index = lambda i: FrameworkLattice.sampled_index(every_fourth, i)
+    sampled = FrameworkLattice.sample_beam(every_fourth, beam)._beam
+    for key in ["x", "px", "t", "clock", "nmacro", "particle_mass", "charge"]:
+        assert len(np.atleast_1d(getattr(getattr(sampled, key), "val", getattr(sampled, key)))) == n // 4, key
+    np.testing.assert_array_equal(np.asarray(sampled.clock.val), np.arange(0, n, 4))
+    assert float(np.sum(sampled.charge.val)) == pytest.approx(float(np.sum(beam.charge.val)))
+    assert np.ndim(getattr(sampled.particle_rest_energy, "val", sampled.particle_rest_energy)) == 0

@@ -1,3 +1,4 @@
+from simba._compat import deprecated_aliases
 import sys, os
 
 sys.path.append(os.path.realpath(os.path.dirname(__file__) + "/../"))
@@ -33,8 +34,6 @@ if __name__ == "__main__":
     converter = ConvertGdfToSdds()
     converter.gdf_to_sdds(args.filename, [0, 0, 0], [0, 0, 0])
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

@@ -25,9 +25,8 @@ dependencies = [
     "PyQt5>=5.1",
     "PyYAML>=5.3",
     "mpl-axes-aligner>=1.1",
-    "lox>=0.11",
     "fastKDE>=2.1.5",
-    "pydantic>=2.5.3",
+    "pydantic>=2.12",
     "attrs>=23.2.0",
     "scipy>=1.5",
     "soliday.sdds",
@@ -38,9 +37,9 @@ dependencies = [
     "numba",
     "pyfftw",
     "numexpr",
-    "openpmd-beamphysics>=0.10",
+    "openpmd-beamphysics>=0.17",
     "xopt",
-    "laura-accelerator>=1.1.0",
+    "laura-accelerator>=1.2.3",
     "pytao>=1.0.0",
     "nafflib",
 ]
@@ -52,14 +51,33 @@ classifiers = [
 #    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
 ]
 
+[project.scripts]
+simba-codes = "simba.codes.executables:main"
+
 [project.optional-dependencies]
 
 simcodes = [
-    "ocelot-desy==25.06.0",
-    "xsuite>=0.39.0",
+    # ocelot-desy stopped at 25.06; ocelot-collab is the same `ocelot` module
+    "ocelot-collab>=26.6.1",
+    "xsuite>=0.59.3",
+    "xwakes>=0.2",
     "cheetah-accelerator>=0.8.4",
-    "Wake-T>=0.8.0",
+    "Wake-T>=0.9",
     "cpymad>=1.19.0",
+    "pybdsim>=3.9.0",
+    "uproot>=5.0",
+    "orjson>=3.9",
+]
+
+# FBPIC on a GPU also needs cupy built for the local CUDA version
+# (e.g. cupy-cuda12x or cupy-cuda13x), which is left to the user.
+fbpic = [
+    "fbpic>=0.27",
+    "periodictable",
+]
+
+rftrack = [
+    "RF-Track",
 ]
 
 test = [
@@ -88,20 +106,8 @@ local_scheme = "no-local-version" # removes +untagged suffix
 [tool.pytest.ini_options]
 markers = [
     "needs_container: requires docker and the simcodes image (see docs/source/SimCodes.rst)",
+    "local_only: needs a code CI cannot get (ASTRA, CSRTrack: not redistributable, and DESY's download pages may be down); skipped on CI, run locally",
 ]
-
-
-[project.urls]
-Homepage = "https://github.com/astec-stfc/simba"
-Repository = "https://github.com/astec-stfc/simba.git"
-Issues = "https://github.com/astec-stfc/simba/-/issues/"
-
-
-[tool.setuptools]
-include-package-data = true
-
-[tool.setuptools.package-data]
-"mypackage" = ["**/*.yaml"]
 
 [tool.ruff]
 target-version = "py310"
@@ -144,4 +150,19 @@ extend-ignore-names = [
     "[EP]_*",                  # E_i, E_f, P_i, P_f_total
     "L_inv",                   # inverse of the Cholesky factor L
     "QT",                      # transpose of Q
+    "rest_energy_eV",          # rest energy, in eV
+    "dE",                      # energy change
 ]
+
+
+[project.urls]
+Homepage = "https://github.com/astec-stfc/simba"
+Repository = "https://github.com/astec-stfc/simba.git"
+Issues = "https://github.com/astec-stfc/simba/-/issues/"
+
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.package-data]
+"mypackage" = ["**/*.yaml"]

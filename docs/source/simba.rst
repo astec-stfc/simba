@@ -15,15 +15,15 @@ simba.exceptions module
    :members:
    :show-inheritance:
 
-simba.framework\_helper\_functions module
------------------------------------------
+simba.framework_helper_functions module
+-------------------------------------
 
 .. automodule:: simba.framework_helper_functions
    :members:
    :show-inheritance:
    :undoc-members:
 
-simba.framework\_settings module
+simba.framework\_Settings module
 --------------------------------
 
 .. automodule:: simba.framework_settings

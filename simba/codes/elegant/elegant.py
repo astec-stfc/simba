@@ -5,6 +5,7 @@ See the `Elegant manual`_.
 
 .. _Elegant manual: https://ops.aps.anl.gov/manuals/elegant_latest/elegant.html
 """
+from simba._compat import deprecated_aliases, deprecated_kwargs
 
 import math
 import os
@@ -18,37 +19,43 @@ try:
 except Exception:
     print("No SDDS available!")
 from typing import ClassVar
-from simba._compat import deprecated_kwargs
 from ...framework_objects import (
     FrameworkLattice,
     FrameworkCommand,
     elementkeywords,
     keyword_conversion_rules_elegant,
 )
-from ...framework_helper_functions import convert_outputs, save_file
+from ... import exceptions
+from ...framework_helper_functions import save_file
 from ...modules import beams as rbf
 from ...modules.constants import speed_of_light
+from ...modules.units import UnitValue
 from ...modules.sdds_file import SddsTypes, SDDSFile
 from typing import Dict, List, Any
 from laura.models.diagnostic import DiagnosticElement
 from laura.translator.converters.converter import translate_elements
 from laura.translator.utils.functions import sanitize_string
 
+DEFNS_RPN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "defns.rpn")
+"""The SDDS ToolKit's RPN definitions (unmodified; licence in ``SDDS_LICENSE`` beside it)."""
+os.environ.setdefault("RPN_DEFNS", DEFNS_RPN)
+
 
 def elegant_element_name(name: str) -> str:
-    """The name ELEGANT knows an element by."""
-    return sanitize_string(name).upper()
+    """The name ELEGANT knows an element by: LAURA writes names to the lte as they
+    are (hyphens and all), and ELEGANT reads them in upper case."""
+    return name.upper()
 
 
 class ElegantLattice(FrameworkLattice):
     """
     A line written as ELEGANT lattice (``.lte``) and command (``.ele``) files.
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "commandFiles": "command_files",
         "commandFilesOrder": "command_files_order",
         "createCommandFiles": "create_command_files",
+        "elegantCommandFile": "elegant_command_file",
         "postProcess": "post_process",
         "preProcess": "pre_process",
         "processElementErrors": "process_element_errors",
@@ -58,8 +65,14 @@ class ElegantLattice(FrameworkLattice):
         "writeElements": "write_elements",
     }
 
+
     code: str = "elegant"
     """The lattice object type."""
+
+    supports_csr: ClassVar[bool] = True
+    supports_laser_modulation: ClassVar[bool] = True
+    supports_laser_time_profile: ClassVar[bool] = True
+    supports_lsc: ClassVar[bool] = True
 
     electrons_only: ClassVar[bool] = True
     """elegant can track other species with ``&change_particle``, but simba
@@ -138,13 +151,13 @@ class ElegantLattice(FrameworkLattice):
     """Initial alpha_y for matching"""
 
     command_files: Dict = {}
-    """:class:`ElegantCommandFile` objects for the input file, by key."""
+    """:class:`elegantCommandFile` objects for the input file, by key."""
 
     final_screen: Any = None
     """Screen at the end of the line."""
 
     command_files_order: List = []
-    """Order of :attr:`command_files` in the input file."""
+    """Order of :attr:`commandFiles` in the input file."""
 
     program_elements: ClassVar[tuple] = ("bumper", "mbumper")
     """The elegant element types a device program can be written onto: the
@@ -253,7 +266,7 @@ class ElegantLattice(FrameworkLattice):
         Returns
         -------
         dict
-            Command files to insert, keyed for ``command_files``; empty unless
+            Command files to insert, keyed for ``commandFiles``; empty unless
             a correction is needed
         """
         from ...modules.sdds_file import SDDSFile
@@ -324,12 +337,12 @@ class ElegantLattice(FrameworkLattice):
 
     def process_run_settings(self) -> tuple:
         """
-        Number of runs, seed, and this section's element errors and scan from ``run_settings``.
+        Number of runs, seed, and this section's element errors and scan from ``runSettings``.
 
         Returns
         -------
         tuple
-            ``(nruns, seed, element_errors, element_scan)``; the last two may be None
+            ``(nruns, seed, elementErrors, elementScan)``; the last two may be None
         """
         nruns = self.run_settings.nruns
         seed = self.run_settings.seed
@@ -340,21 +353,21 @@ class ElegantLattice(FrameworkLattice):
         )
         element_scan = (
             None
-            if (self.run_settings.element_scan is None)
-            else self.process_element_scan(self.run_settings.element_scan, nruns)
+            if (self.run_settings.elementScan is None)
+            else self.process_element_scan(self.run_settings.elementScan, nruns)
         )
         return nruns, seed, element_errors, element_scan
 
     @deprecated_kwargs(elementErrors="element_errors")
     def process_element_errors(self, element_errors: Dict) -> Dict:
         """
-        Turn `element_errors` into ``&error_elements`` settings for this section.
+        Turn `elementErrors` into ``&error_elements`` settings for this section.
 
         Element names may use ``*`` wildcards; errors on matches are bound together.
 
         Parameters
         ----------
-        element_errors: Dict
+        elementErrors: Dict
             Element name to ``{parameter: error definition}``
 
         Returns
@@ -371,13 +384,17 @@ class ElegantLattice(FrameworkLattice):
         }
 
         for ele, error_defn in element_errors.items():
+            # identify element names with wildcard characters
             wildcard = "*" in ele
 
+            # raise errors for non-wildcarded element names that don't exist in the global lattice
             if (ele not in self.all_elements) and (not wildcard):
                 raise KeyError(
                     f"Lattice element {ele} does not exist in the current lattice"
                 )
 
+            # check if the lattice element (or a wildcard match) exist in the local lattice section
+            # fetch the element type (or the types of matching elements, if using a wildcard name)
             element_exists = False
             if (ele in self.elements) and not wildcard:
                 element_exists = True
@@ -392,9 +409,11 @@ class ElegantLattice(FrameworkLattice):
                         self.element_objects[x].hardware_type for x in element_matches
                     ]
 
+            # if the element exists in the local lattice, do processing
             if element_exists:
                 output[ele] = {}
 
+                # check that all matching elements have the same type
                 ele_type = str(element_types[0])
                 has_expected_type = [(x == ele_type) for x in element_types]
                 if not all(has_expected_type):
@@ -402,7 +421,10 @@ class ElegantLattice(FrameworkLattice):
                         "All lattice elements matching a wilcarded element name must have the same type"
                     )
 
+                # check error definition associated with each of the element parameters
+                # for example, an element corresponding to an RF cavity might have parameters 'amplitude' and 'phase'
                 for param in error_defn:
+                    # check that the current element type has this parameter
                     if param not in elementkeywords[ele_type]["keywords"]:
                         raise KeyError(
                             f"Element type {ele_type} has no associated keyword {param}"
@@ -413,10 +435,12 @@ class ElegantLattice(FrameworkLattice):
                     keyword = conversions.get(param, param)
                     output[ele][keyword] = copy(default_err)
 
+                    # fill in the define error parameters
                     for k in default_err:
                         if k in error_defn[param]:
                             output[ele][keyword][k] = error_defn[param][k]
 
+                    # bind errors across wildcarded elements
                     if wildcard:
                         output[ele][keyword]["bind"] = 1
                         output[ele][keyword]["bind_across_names"] = 1
@@ -425,11 +449,11 @@ class ElegantLattice(FrameworkLattice):
     @deprecated_kwargs(elementScan="element_scan")
     def process_element_scan(self, element_scan: Dict, nsteps: int) -> Dict | None:
         """
-        Turn `element_scan` into ``&scan_elements`` settings, writing the scan values to SDDS.
+        Turn `elementScan` into ``&scan_elements`` settings, writing the scan values to SDDS.
 
         Parameters
         ----------
-        element_scan: Dict
+        elementScan: Dict
             ``name``, ``item``, ``min``, ``max`` and ``multiplicative`` of the scan
         nsteps: int
             Number of steps, the first being the unchanged baseline
@@ -439,17 +463,21 @@ class ElegantLattice(FrameworkLattice):
         Dict or None
             The scan settings, or None if the element is not in this section
         """
+        # extract the name of the beamline element, and the parameter to scan
         ele, param = element_scan["name"], element_scan["item"]
 
+        # raise errors for element names that don't exist anywhere in the global lattice
         if ele not in self.all_elements:
             raise KeyError(
                 f"Lattice element {ele} does not exist in the current lattice"
             )
 
+        # check if the lattice element exists in the local lattice section and fetch the element type
         element_exists = ele in self.elements
         if element_exists:
             ele_type = self.element_objects[ele].hardware_type
 
+            # check that the element type has the parameter corresponding to the scan variable
             if param not in elementkeywords[ele_type]["keywords"]:
                 raise KeyError(
                     f"Element type {ele_type} has no associated parameter {param}"
@@ -458,10 +486,12 @@ class ElegantLattice(FrameworkLattice):
             conversions = keyword_conversion_rules_elegant[ele_type]
             keyword = conversions.get(param, param)
 
+            # build the scan value array
             scan_values = np.linspace(
                 element_scan["min"], element_scan["max"], int(nsteps) - 1
             )
 
+            # the first scan step is always the baseline simulation, for fiducialization
             multiplicative = element_scan["multiplicative"]
             if multiplicative:
                 if 1.0 not in list(scan_values):
@@ -494,8 +524,8 @@ class ElegantLattice(FrameworkLattice):
 
     def write(self) -> None:
         """
-        Write the lattice (:meth:`write_elements`) and command files (from
-        :meth:`create_command_files`) to `master_subdir`.
+        Write the lattice (:meth:`writeElements`) and command files (from
+        :meth:`createCommandFiles`) to `master_subdir`.
         """
         lattice_file = (
             self.global_parameters["master_subdir"] + "/" + self.objectname + ".lte"
@@ -514,7 +544,7 @@ class ElegantLattice(FrameworkLattice):
                     save_file(command_file, cfile.write_elegant(), "a")
                     self.files.append(command_file)
         else:
-            warn("command_files_order length is zero; run create_command_files first")
+            warn("commandFilesOrder length is zero; run createCommandFiles first")
 
     def _elegant_type(self, name: str) -> str:
         """
@@ -584,7 +614,7 @@ class ElegantLattice(FrameworkLattice):
         Returns
         -------
         dict
-            Command files to insert, keyed for ``command_files``; empty if
+            Command files to insert, keyed for ``commandFiles``; empty if
             nothing is programmed
         """
         commands = {}
@@ -617,7 +647,7 @@ class ElegantLattice(FrameworkLattice):
 
     def create_command_files(self) -> None:
         """
-        Fill :attr:`command_files` and :attr:`command_files_order` from the run settings,
+        Fill :attr:`commandFiles` and :attr:`commandFilesOrder` from the run settings,
         lattice and beam, unless already filled.
         """
         if not isinstance(self.command_files, dict) or self.command_files == {}:
@@ -628,7 +658,7 @@ class ElegantLattice(FrameworkLattice):
             self.command_files["run_setup"] = ElegantRunSetupCommand(
                 lattice=self.objectname + ".lte",
                 p_central=self.reference_p0c / self.rest_energy,
-                seed=seed,
+                random_number_seed=seed or None,
                 s_start=self.entrance_s,
                 use_beamline=self.objectname,
                 **({"always_change_p0": 0} if self.fixed_reference else {}),
@@ -727,9 +757,35 @@ class ElegantLattice(FrameworkLattice):
         super().pre_process()
         prefix = self.get_prefix()
         self.load_input_beam(prefix, self.particle_definition)
+        self.check_laser_pulse()
         if self.track_beam:
             self.hdf5_to_sdds()
         self.create_command_files()
+
+    def check_laser_pulse(self) -> None:
+        """
+        Warn when a laser heater without a time profile has a pulse not much longer
+        than the bunch, or a timing offset: elegant's laser is then CW, so it over-heats
+        and ignores the offset.
+        """
+        for w in self.get_element_type("wiggler"):
+            laser = getattr(w, "laser", None)
+            if laser is None or not laser.peak_power or laser.field_definition is not None:
+                continue
+            sigma_b = np.std(self.global_parameters["beam"].t.val)
+            reasons = []
+            sigma_l = laser.pulse_duration_fwhm / (2 * np.sqrt(np.log(2)))
+            overheat = np.sqrt(1 + 2 * (sigma_b / sigma_l) ** 2)
+            if overheat > 1.1:
+                reasons.append(
+                    f"a {laser.pulse_duration_fwhm * 1e12:.3g} ps FWHM pulse on a "
+                    f"{sigma_b * 1e12:.3g} ps rms bunch, so the heating (added variance) "
+                    f"is about {overheat:.2f}x a Gaussian pulse's"
+                )
+            if laser.initial_position:
+                reasons.append(f"initial_position = {laser.initial_position} m is ignored")
+            if reasons:
+                warn(exceptions.LaserPulseIgnoredWarning(self.objectname, w.name, reasons))
 
     def _ring_study_deck(self, suffix: str, *commands) -> str | None:
         """
@@ -998,7 +1054,7 @@ class ElegantLattice(FrameworkLattice):
         -------
         numpy.ndarray | None
             The 6x6 map, or None if elegant wrote no matrix file (as with LSC;
-            see :meth:`create_command_files`).
+            see :meth:`createCommandFiles`).
         """
         from ...modules.matrices import Matrices
 
@@ -1015,7 +1071,7 @@ class ElegantLattice(FrameworkLattice):
     def post_process(self) -> None:
         """
         Convert the screens' and markers' outputs, in ``conversion_workers`` processes
-        (see :func:`~simba.framework_helper_functions.convert_outputs`), and clear :attr:`command_files`.
+        (see :func:`~simba.framework_helper_functions.convert_outputs`), and clear :attr:`commandFiles`.
         """
         super().post_process()
         if self.track_beam:
@@ -1027,10 +1083,9 @@ class ElegantLattice(FrameworkLattice):
             ):
                 screens.append(self.final_screen)
             toffset = -1 * np.mean(self.global_parameters["beam"].particles.t)
-            convert_outputs(
+            self.convert_outputs(
                 lambda s: self.sdds_to_hdf5(s, toffset=toffset, ref_index=self.ref_idx),
                 screens,
-                self.global_parameters.get("conversion_workers", 1),
             )
         self.command_files = {}
 
@@ -1070,7 +1125,7 @@ class ElegantLattice(FrameworkLattice):
             if screen.hardware_type != "Beam_Position_Monitor":
                 warn(f"{screen.name}: elegant wrote no beam file, nothing to convert")
             return
-        xyzoffset = [0.0, 0.0, self.element_objects[screen.name].physical.s]
+        xyzoffset = [0.0, 0.0, screen.physical.middle.z]
         wanted = self.output_turns()
         # one load for every page
         sdds_file = SDDSFile(index=1)
@@ -1092,6 +1147,7 @@ class ElegantLattice(FrameworkLattice):
                 ref_index=ref_index,
                 sdds_file=sdds_file,
             )
+            beam._beam.s = UnitValue(self.output_s(screen.name), units="m")
             beam.turn = self.beam_turn(turn)
             self.write_beam_file(beam, screen.name, turn)
         if self.global_parameters["delete_tracking_files"]:
@@ -1196,10 +1252,10 @@ class ElegantGlobalSettingsCommand(ElegantCommandFile):
     """See `Elegant global settings`_."""
 
     objectname: str = "global_settings"
-    """Name of object for FrameworkObject"""
+    """Name of object for frameworkObject"""
 
     objecttype: str = "global_settings"
-    """Type of object for FrameworkObject"""
+    """Type of object for frameworkObject"""
 
 
 class ElegantRunSetupCommand(ElegantCommandFile):
@@ -1212,8 +1268,8 @@ class ElegantRunSetupCommand(ElegantCommandFile):
     pcentral: float = 0.0
     """Central momentum in units of beta-gamma"""
 
-    seed: int = 0
-    """Seed for random number generators"""
+    random_number_seed: int | None = None
+    """Seed for random number generators; None leaves elegant's default (fixed), 0 is from the clock."""
 
     always_change_p0: int = 1
     """Match the reference momentum to the beam momentum after each element."""
@@ -1249,7 +1305,6 @@ class ElegantErrorElementsCommand(ElegantCommandFile):
 
     .. _Elegant error control: https://ops.aps.anl.gov/manuals/elegant_latest/elegantsu33.html#x41-400007.24
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "elementErrors": "element_errors",
     }
@@ -1270,10 +1325,10 @@ class ElegantErrorElementsCommand(ElegantCommandFile):
     """File to which errors are to be logged"""
 
     objectname: str = "error_control"
-    """Name of FrameworkObjectobjectname"""
+    """Name of frameworkObject objectname"""
 
     objecttype: str = "error_control"
-    """Name of FrameworkObjectobjecttype"""
+    """Name of frameworkObject objecttype"""
 
 
 class ElegantScanElementsCommand(ElegantCommandFile):
@@ -1308,10 +1363,10 @@ class ElegantScanElementsCommand(ElegantCommandFile):
     """:class:`~simba.framework_objects.FrameworkLattice` object"""
 
     objectname: str = "vary_element"
-    """Name of FrameworkObjectobjectname"""
+    """Name of frameworkObject objectname"""
 
     objecttype: str = "vary_element"
-    """Name of FrameworkObjectobjecttype"""
+    """Name of frameworkObject objecttype"""
 
 
 class ElegantRunControlCommand(ElegantCommandFile):
@@ -1322,10 +1377,10 @@ class ElegantRunControlCommand(ElegantCommandFile):
     """
 
     objectname: str = "run_control"
-    """Name of FrameworkObjectobjectname"""
+    """Name of frameworkObject objectname"""
 
     objecttype: str = "run_control"
-    """Name of FrameworkObjectobjecttype"""
+    """Name of frameworkObject objecttype"""
 
     n_steps: int = 1
     """Number of steps"""
@@ -1436,6 +1491,9 @@ class ElegantBunchedBeamCommand(ElegantCommandFile):
 
     .. _Elegant bunched beam: https://ops.aps.anl.gov/manuals/elegant_latest/elegantsu19.html
     """
+    _DEPRECATED_METHOD_ALIASES = {
+        "write_Elegant": "write_elegant",
+    }
 
     n_particles_per_bunch: int = 1
     """Particles generated. ``1`` is the reference-particle case."""
@@ -1633,7 +1691,6 @@ class ElegantTrackCommand(ElegantCommandFile):
 
     .. _Elegant track: https://ops.aps.anl.gov/manuals/elegant_latest/elegantsu83.html#x91-900007.74
     """
-
     _DEPRECATED_METHOD_ALIASES = {
         "trackBeam": "track_beam",
     }
@@ -1699,16 +1756,18 @@ class SddsFile:
         self.sdds.save(fname)
 
 
-from simba._compat import deprecated_aliases  # noqa: E402
-
 __getattr__ = deprecated_aliases(
     __name__,
     globals(),
     {
+        "SDDS_Types": "SddsTypes",
         "elegantCommandFile": "ElegantCommandFile",
         "elegantLattice": "ElegantLattice",
+        "elegant_bunched_beam_command": "ElegantBunchedBeamCommand",
         "elegant_error_elements_command": "ElegantErrorElementsCommand",
+        "elegant_find_aperture_command": "ElegantFindApertureCommand",
         "elegant_floor_coordinates_command": "ElegantFloorCoordinatesCommand",
+        "elegant_frequency_map_command": "ElegantFrequencyMapCommand",
         "elegant_global_settings_command": "ElegantGlobalSettingsCommand",
         "elegant_matrix_output_command": "ElegantMatrixOutputCommand",
         "elegant_run_control_command": "ElegantRunControlCommand",
@@ -1717,6 +1776,9 @@ __getattr__ = deprecated_aliases(
         "elegant_sdds_beam_command": "ElegantSddsBeamCommand",
         "elegant_track_command": "ElegantTrackCommand",
         "elegant_twiss_output_command": "ElegantTwissOutputCommand",
+        "frameworkCommand": "FrameworkCommand",
+        "frameworkLattice": "FrameworkLattice",
+        "saveFile": "save_file",
         "sddsFile": "SddsFile",
     },
 )

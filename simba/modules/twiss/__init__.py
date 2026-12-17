@@ -1,8 +1,7 @@
 """Read and manipulate Twiss parameters from various simulation codes."""
 
 from __future__ import annotations
-
-from simba._compat import DeprecatedMethodAliases
+from simba._compat import DeprecatedMethodAliases, deprecated_aliases
 import os
 import math
 import warnings
@@ -49,6 +48,7 @@ codes = {
     "opal": opal.read_opal_twiss_files,
     "cheetah": cheetah.read_cheetah_twiss_files,
     "xsuite": xsuite.read_xsuite_twiss_files,
+    "impactx": xsuite.read_xsuite_twiss_files,
     "genesis": genesis.read_genesis_twiss_files,
     "madx": madx.read_madx_twiss_files,
     "bmad": bmad.read_bmad_twiss_files,
@@ -66,6 +66,7 @@ code_signatures = [
     ["cheetah", "_twiss.cheetah.hdf5"],
     ["genesis", ".out.h5"],
     ["xsuite", "_twiss.csv"],
+    ["impactx", "_twiss.impactx.csv"],
     ["madx", "_twiss.madx.hdf5"],
     ["bmad", "_twiss.bmad.hdf5"],
 ]
@@ -206,7 +207,6 @@ class InitialTwiss(BaseModel):
 
 class Twiss(DeprecatedMethodAliases, BaseModel):
     """Twiss parameters and beam statistics along a lattice, read from any supported code."""
-
     _DEPRECATED_METHOD_ALIASES = {
         "elegantData": "elegant_data",
         "elegantTwiss": "elegant_twiss",
@@ -407,6 +407,8 @@ class Twiss(DeprecatedMethodAliases, BaseModel):
     ):
         Twiss.rest_mass = rest_mass
         super().__init__(rest_mass=rest_mass)
+        if rest_mass is not None:
+            self.set_e0(rest_mass)
         self.reset_dicts()
         self.sddsindex = 0
         self.codes = dict(codes)
@@ -519,7 +521,7 @@ class Twiss(DeprecatedMethodAliases, BaseModel):
 
         Returns
         -------
-        TwissParameter
+        twissParameter
         """
         return getattr(self, key)
 
@@ -574,7 +576,7 @@ class Twiss(DeprecatedMethodAliases, BaseModel):
             return array[idx]
 
     def reset_dicts(self) -> None:
-        """Reset every Twiss parameter to empty and clear :attr:`elegant_twiss`."""
+        """Reset every Twiss parameter to empty and clear :attr:`elegantTwiss`."""
         self.sddsindex = 0
         for name in Twiss.model_fields:
             if name in list(twiss_defaults.keys()):
@@ -788,7 +790,7 @@ class Twiss(DeprecatedMethodAliases, BaseModel):
             Parameter name to value
         """
         twissdict = {}
-        for param in self.model_fields:
+        for param in type(self).model_fields:
             try:
                 twissdict[param] = getattr(self, param).val[idx]
             except Exception:
@@ -845,7 +847,7 @@ class Twiss(DeprecatedMethodAliases, BaseModel):
             else:
                 twissdict = {}
                 for param in [
-                    k for k in self.model_fields if isinstance(getattr(self, k), TwissParameter) and getattr(self, k).dtype == "f"
+                    k for k in type(self).model_fields if isinstance(getattr(self, k), TwissParameter) and getattr(self, k).dtype == "f"
                 ]:
                     twissdict[param] = self.interpolate(z=z, value=param, index="z")
                 return twissdict
@@ -907,6 +909,7 @@ class Twiss(DeprecatedMethodAliases, BaseModel):
             "opal": "opal_twiss.h5",
             "cheetah": "_twiss.cheetah.hdf5",
             "xsuite": "_twiss.csv",
+            "impactx": "_twiss.impactx.csv",
             "genesis": ".out.h5",
             "madx": "_twiss.madx.hdf5",
             "bmad": "_twiss.bmad.hdf5",
@@ -965,6 +968,7 @@ def load_directory(
         "ocelot": "_twiss.oh5",
         "cheetah": "_twiss.cheetah.hdf5",
         "xsuite": "_twiss.csv",
+        "impactx": "_twiss.impactx.csv",
         "genesis": ".out.h5",
         "madx": "_twiss.madx.hdf5",
         "bmad": "_twiss.bmad.hdf5",
@@ -1013,8 +1017,6 @@ def load_file(filename, *args, **kwargs):
         code(twissobject, filename, reset=False)
     return twissobject
 
-
-from simba._compat import deprecated_aliases  # noqa: E402
 
 __getattr__ = deprecated_aliases(
     __name__,

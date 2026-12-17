@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from helpers import ELEGANT, needs_elegant, xtrack_sector
-from simba.codes.bmad.bmad import BmadLattice
 from simba.codes.elegant.elegant import ElegantLattice
 from simba.codes.madx.madx import MadxLattice
 from simba.codes.ocelot.ocelot import OcelotLattice
@@ -32,39 +31,9 @@ class FakeLine:
     run_dynamic_aperture = FrameworkLattice.run_dynamic_aperture
 
 
-class FakeBmad:
-    """Enough of a lattice for the namelist builder."""
-
-    def __init__(self, tracking=None):
-        self.file_block = {"tracking": tracking or {}}
-
-    turns = FrameworkLattice.turns
-    da_settings = FrameworkLattice.da_settings
-    da_grid = FrameworkLattice.da_grid
-    _tao_dynamic_aperture_namelist = BmadLattice._tao_dynamic_aperture_namelist
-
-
-def test_the_namelist_carries_the_scan_settings():
-    text = FakeBmad({"turns": 250, "dynamic_aperture": {"x_max": 0.02}})._tao_dynamic_aperture_namelist()
-    assert "&tao_dynamic_aperture" in text
-    assert "da_param%n_turn = 250" in text
-    assert "da_param%x_init = 0.02" in text
-
-
-def test_the_namelist_is_written_even_with_no_scan_asked_for():
-    """Inert until `dynamic_aperture_calc` is on; setting these at runtime
-    core-dumped the Tao library."""
-    assert "&tao_dynamic_aperture" in FakeBmad()._tao_dynamic_aperture_namelist()
-
-
-def test_the_angle_count_has_a_floor():
-    text = FakeBmad({"dynamic_aperture": {"n_angle": 1}})._tao_dynamic_aperture_namelist()
-    assert "da_param%n_angle = 3" in text
-
-
 def test_the_base_class_returns_no_scan():
     """It returned [] in silence."""
-    with pytest.warns(UserWarning, match="bmad, elegant, madx, ocelot and xsuite are the codes that can"):
+    with pytest.warns(UserWarning, match="bmad, elegant, impactx, madx, ocelot and xsuite are the codes that can"):
         assert FakeLine().run_dynamic_aperture() == []
 
 
@@ -210,6 +179,7 @@ def test_ocelot_single_particles_track_on_a_ring_with_rf():
         _ocelot_periodic = OcelotLattice._ocelot_periodic
         read_one_turn_map = OcelotLattice.read_one_turn_map
         read_closed_orbit = OcelotLattice.read_closed_orbit
+        _closed_orbit_and_map = OcelotLattice._closed_orbit_and_map
         lat_obj = MagneticLattice(cells, method={"global": SecondTM})
         objectname, turns, nsuperperiods, da_settings = "ring", 20, 1, {}
         reference_energy = 1e9
@@ -261,7 +231,7 @@ class FakeElegantRing:
     da_grid = FrameworkLattice.da_grid
     turns = FrameworkLattice.turns
 
-    class executables(dict):  # noqa: N801 - stands in for the lattice's executables attribute
+    class executables(dict):  # noqa: N801 -- stands in for the lattice's executables attribute
         @staticmethod
         def build_command(cmd, workdir):
             return cmd
@@ -389,6 +359,51 @@ def test_xsuite_maps_the_particles_that_survived():
     assert 0 < len(survivors) < len(aperture), "grid must straddle the aperture"
     footprint = FakeXsuiteRing(tracking).run_frequency_map()
     assert {(x, y) for x, y, *_ in footprint} == survivors
+
+
+class FakeImpactXRing:
+    """``impactxLattice``'s scans on :func:`~helpers.xtrack_sector`'s ring, as ImpactX dicts."""
+
+    _footprint = FrameworkLattice._footprint
+    da_settings = FrameworkLattice.da_settings
+    da_grid = FrameworkLattice.da_grid
+    turns = FrameworkLattice.turns
+    da_rays = FakeXsuiteRing.da_rays
+    fixed_reference, passes_per_turn = True, 1
+    reference_charge, rest_energy = 1, 938.27208816e6
+    reference_energy = math.hypot(1e9, rest_energy)
+
+    def __init__(self, tracking):
+        from simba.codes.impactx.impactx import ImpactXLattice
+
+        for name in ("_scan", "run_dynamic_aperture", "run_frequency_map", "_set_reference", "_lattice"):
+            setattr(self, name, getattr(ImpactXLattice, name).__get__(self))
+        self._qm = ImpactXLattice._qm.fget(self)
+        self.aperture_limit = ImpactXLattice.aperture_limit
+        self.objectname, self.file_block = "RING", {"tracking": tracking}
+        self.dicts = [
+            {"type": "ExactDrift", "name": "d", "ds": 0.5},
+            {"type": "Multipole", "name": "qf", "multipole": 2, "K_normal": 0.3, "K_skew": 0.0},
+            {"type": "ExactDrift", "name": "d", "ds": 0.5},
+            {"type": "Multipole", "name": "qd", "multipole": 2, "K_normal": -0.3, "K_skew": 0.0},
+            {"type": "Multipole", "name": "sx", "multipole": 3, "K_normal": 2.0, "K_skew": 0.0},
+        ] * 4
+
+    def normalisation_twiss(self):
+        return {}
+
+
+def test_impactx_scans_as_xsuite_does():
+    """The same losses on the same turns (9, 14 and 30 here), and tunes to 4e-7."""
+    pytest.importorskip("impactx")
+    pytest.importorskip("xtrack")
+    tracking = {"turns": 64, "dynamic_aperture": {"nx": 6, "ny": 2, "x_max": 0.012, "y_max": 0.002}}
+    aperture = FakeImpactXRing(tracking).run_dynamic_aperture()
+    assert aperture == FakeXsuiteRing(tracking).run_dynamic_aperture()
+    assert 0 < sum(turn == 64 for *_, turn in aperture) < len(aperture), "grid must straddle the aperture"
+    ours, theirs = FakeImpactXRing(tracking).run_frequency_map(), FakeXsuiteRing(tracking).run_frequency_map()
+    assert [row[:2] for row in ours] == [row[:2] for row in theirs]
+    np.testing.assert_allclose([row[2:4] for row in ours], [row[2:4] for row in theirs], rtol=0, atol=1e-6)
 
 
 def madx_ring_sequence(ncell=10):
