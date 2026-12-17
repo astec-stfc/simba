@@ -149,7 +149,7 @@ def test_radiation_off_means_no_energy_loss_at_all():
             nms.append(nm)
             els.append(el)
     nms.append("rf")
-    els.append(xt.Cavity(voltage=5e6, frequency=100e6, lag=180))
+    els.append(xt.Cavity(voltage=5e6, frequency=100e6, phase=np.pi))
     line = xt.Line(elements=els, element_names=nms)
     line.particle_ref = xt.Particles(p0c=1e9, mass0=xt.ELECTRON_MASS_EV)
     line.build_tracker()

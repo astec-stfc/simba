@@ -7,6 +7,8 @@ AMReX starts once per process and ImpactX cannot start again after
 .. _ImpactX: https://impactx.readthedocs.io
 """
 
+import os
+from functools import cache
 from typing import Any, ClassVar
 from warnings import warn
 
@@ -19,6 +21,37 @@ from ...Modules.Beams import impactx as rbf_impactx
 from ...Modules.constants import speed_of_light
 
 _simulation = None
+
+
+def _tile_size(box: list) -> list:
+    """
+    Particle tiles small enough that ``box``, the smallest a grid can be (its blocking
+    factors), holds one for each OpenMP thread. ImpactX sizes them itself only for the grid
+    ``init_grids()`` makes, and a later run's resized mesh can be finer than that: ImpactX
+    then has too few tiles to add the next beam to (26.11 asserts).
+    """
+    threads = os.environ.get("OMP_NUM_THREADS", "").split(",")[0]
+    threads = int(threads) if threads.isdigit() else len(os.sched_getaffinity(0))
+    tile = list(box)
+    while np.prod([b // t for b, t in zip(box, tile)]) < threads and max(tile) > 1:
+        i = int(np.argmax(tile))
+        tile[i] //= 2
+    return tile
+
+
+@cache
+def has_short_range_wakes() -> bool:
+    """Whether this ImpactX takes short-range wakes on ``RFCavity`` (26.11 on)."""
+    import impactx
+
+    try:
+        impactx.elements.RFCavity(
+            ds=1.0, escale=0.0, freq=1.0, phase=0.0, cos_coefficients=[1.0], sin_coefficients=[0.0],
+            z_data=[0.0, 1.0], wake_z_data=[0.0, 0.0],
+        )
+    except TypeError:
+        return False
+    return True
 
 
 def simulation():
@@ -36,10 +69,12 @@ def simulation():
         sim.n_cell = [32, 32, 32]
         sim.max_level = 1
         sim.prob_relative = [3.0, 1.1]
-        sim.blocking_factor_x, sim.blocking_factor_y, sim.blocking_factor_z = [16], [16], [4]
+        blocking = [16, 16, 4]
+        sim.blocking_factor_x, sim.blocking_factor_y, sim.blocking_factor_z = ([b] for b in blocking)
         sim.dynamic_size = True
         sim.verbose = 0
         sim.tiny_profiler = False
+        amr.ParmParse("particles").addarr("tile_size", _tile_size(blocking))
         sim.init_grids()
         _simulation = sim
     return _simulation
@@ -98,6 +133,17 @@ class impactxLattice(frameworkLattice):
     space_charge_step: float = 0.1
     """Metres between space-charge kicks, as Xsuite's: each thick element's ``nslice``."""
 
+    space_charge_models: ClassVar[dict] = {
+        "3d": "3D", "gauss3d": "Gauss3D", "gauss2p5d": "Gauss2p5D", "gauss2.5d": "Gauss2p5D",
+    }
+    """``charge: space_charge_mode`` values and ImpactX's model for each. Not ``2d``: ImpactX's
+    ``2D`` is an unbunched beam's, where ASTRA's and GPT's is a bunched, round one. Not the
+    ``2p5D`` grid model: it needs the FFT solver and crashes (26.11) on :func:`simulation`'s
+    refined mesh, which 3D needs (1.483 against 1.496 of the envelope's growth; 1.431 without)."""
+
+    wake_bins: int = 150
+    """Longitudinal bins of the beam for its wakes, ImpactX's default."""
+
     particle_definition: str = None
     """Name of the initial particle distribution."""
 
@@ -122,22 +168,6 @@ class impactxLattice(frameworkLattice):
         """``t = c (t - reference_time)``."""
         return speed_of_light
 
-    @property
-    def field_maps(self) -> bool:
-        """
-        ``tracking: field_maps``: cavities with a standing-wave field map as
-        thick ``RFCavity``, crested by :meth:`autophase`::
-
-            files:
-              LINE:
-                code: impactx
-                tracking: {field_maps: true}
-
-        Off by default, as ImpactX pushes the beam through them with a linear
-        map: RF focusing, but no RF curvature.
-        """
-        return bool((self.file_block.get("tracking") or {}).get("field_maps", False))
-
     def writeElements(self) -> None:
         """Build :attr:`dicts`, crested by :meth:`autophase` with :attr:`field_maps`."""
         self.dicts = self.section.to_impactx(
@@ -160,10 +190,9 @@ class impactxLattice(frameworkLattice):
             self.global_parameters["beam"], p0c=self.reference_p0c, t0=self.reference_t0
         )
         mode = self.space_charge_mode
-        if mode not in self.space_charge_modes_off + ("3d",):
-            warn(exceptions.SpaceChargeModeWarning(self.objectname, "ImpactX", mode, "'3d'"))
-        if self.wakefield_enable and self.wakefields_and_cavity_wakefields:
-            warn(f"Line '{self.objectname}': ImpactX has no structure wakefields; they are dropped.")
+        if mode not in self.space_charge_modes_off + tuple(self.space_charge_models):
+            models = ", ".join(f"'{m}'" for m in self.space_charge_models)
+            warn(exceptions.SpaceChargeModeWarning(self.objectname, "ImpactX", mode, models))
         if self.field_maps and self.fixed_reference and self.cavities:
             # ponytail: no fixed-reference RFCavity; thin ShortRF is the ring default
             warn(
@@ -319,6 +348,43 @@ class impactxLattice(frameworkLattice):
             for d in dicts
         ]
 
+    def _wakes(self) -> dict:
+        """
+        ``{dict name: RFCavity wake keys}`` for each of :meth:`wake_tables`, as
+        ImpactX keeps short-range wakes on ``RFCavity`` only: on a field-map
+        cavity, or else the drift after a cavity's kick or a wake element's own
+        drift, which :meth:`_with_wake` makes an unpowered ``RFCavity``. ImpactX
+        kicks per metre of it, so the table is spread over its length.
+        """
+        lengths = {
+            d["name"]: d["ds"] for d in self.dicts if d["type"] in ("RFCavity", "Drift", "ChrDrift", "ExactDrift")
+        }
+        wakes = {}
+        for name, (field, cells) in self.wake_tables("ImpactX").items():
+            carrier = next((n for n in (name, f"{name}_out") if lengths.get(n)), None)
+            longitudinal = getattr(field.Wz, "value", None)
+            if carrier is None or longitudinal is None:
+                why = "no length to put it over" if carrier is None else "no longitudinal wake"
+                warn(f"Line '{self.objectname}': {name}'s wake has {why} in ImpactX; it is dropped.")
+                continue
+            if any(getattr(getattr(field, k), "value", None) is not None for k in ("Wx", "Wy")):
+                warn(f"Line '{self.objectname}': ImpactX's wakes are longitudinal; {name}'s transverse wake is dropped.")
+            # ImpactX wants uniform steps behind the particle, from 0
+            s = np.abs(np.asarray(field.z_values, dtype=float))
+            order = np.argsort(s)
+            z = np.linspace(0.0, s[order][-1], len(s))
+            wz = np.interp(z, s[order], np.asarray(longitudinal.val, dtype=float)[order])
+            wakes[carrier] = {"z_data": z.tolist(), "wake_z_data": (cells * wz / lengths[carrier]).tolist()}
+        return wakes
+
+    @staticmethod
+    def _with_wake(d: dict, wake: dict) -> dict:
+        """``d`` carrying ``wake``: a field-map cavity itself, a drift as an unpowered ``RFCavity``."""
+        if d["type"] == "RFCavity":
+            return {**d, **wake}
+        unpowered = {"escale": 0.0, "freq": 1.0, "phase": 0.0, "cos_coefficients": [1.0], "sin_coefficients": [0.0]}
+        return {"type": "RFCavity", "name": d["name"], "ds": d["ds"], "nslice": d.get("nslice", 1), **unpowered, **wake}
+
     def run(self) -> None:
         """
         Track :attr:`pin` for :attr:`turns`, writing beams at the screens, markers,
@@ -327,9 +393,19 @@ class impactxLattice(frameworkLattice):
         import impactx
 
         sim = simulation()
+        wakes = self._wakes() if self.wakefield_enable else {}
+        if wakes and not impactx.Config.have_fft:
+            warn(f"Line '{self.objectname}': this ImpactX was built without FFT, so has no wakes.")
+            wakes = {}
+        if wakes and not has_short_range_wakes():
+            warn(f"Line '{self.objectname}': ImpactX before 26.11 has no short-range wakes; they are dropped.")
+            wakes = {}
+        sim.short_range_wakefields = bool(wakes)
+        sim.wake_bins = int(self.wake_bins)
         self._periodic = None
-        space_charge = self.space_charge_mode == "3d"
-        sim.space_charge = "3D" if space_charge else "false"
+        model = self.space_charge_models.get(self.space_charge_mode)
+        space_charge = model is not None
+        sim.space_charge = model or "false"
         sim.isr = self.radiation in ("mean", "quantum")
         sim.isr_on_ref_part = False
         slices = space_charge or sim.isr
@@ -374,9 +450,9 @@ class impactxLattice(frameworkLattice):
                 self.beam_data = [self._moments(sim, "_start_point", now["s"])]
             sim.lattice.clear()
             # rebuilt each pass, for any phase or program run_turns moved
-            sim.lattice.extend(
-                self._lattice(self._sliced(self.dicts) if slices else self.dicts, sim.beam.ref.beta_gamma)
-            )
+            dicts = self._sliced(self.dicts) if slices else self.dicts
+            dicts = [self._with_wake(d, wakes[d["name"]]) if d["name"] in wakes else d for d in dicts]
+            sim.lattice.extend(self._lattice(dicts, sim.beam.ref.beta_gamma))
             sim.track_particles()
             if record:
                 self._write_beam(sim, ids, self.end, *end, name_turn, turn)
@@ -385,8 +461,9 @@ class impactxLattice(frameworkLattice):
         try:
             self.run_turns(track_pass, self.apply_ramp)
         finally:
-            # the hooks hold this line; the simulation outlives it
+            # the hooks hold this line; the simulation outlives it, and its other tracking has no wakes
             del sim.hook["before_element"], sim.hook["after_element"]
+            sim.short_range_wakefields = False
 
     def _write_beam(
         self, sim, ids, name: str, zstart: float, s: float, name_turn: int | None, turn: int

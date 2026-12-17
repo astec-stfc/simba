@@ -36,6 +36,10 @@ To check that the install was completed successfully, run this command from the 
 
     pytest --cov
 
+Tests that need a code GitHub's CI cannot obtain (ASTRA and CSRTrack, which cannot be redistributed) are marked
+``local_only``. CI deselects them with ``-m "not local_only"``; a plain ``pytest`` runs them, so put ASTRA and CSRTrack
+in your SimCodes directory first (see :ref:`here <simcodes>`), or add ``-m "not local_only"`` yourself.
+
 
 
 Install from pypi / conda-forge

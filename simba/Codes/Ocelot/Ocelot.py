@@ -10,7 +10,7 @@ from ...Modules.Twiss.ocelot import save_ocelot_twiss_hdf
 from ...Modules.constants import speed_of_light
 from ...Modules.rf_focusing import tw1_focusing_matrix
 from .bendmaps import transport_bend_maps
-from .cavitymaps import stable_cavity_maps, turn_map_with_cavity_drifts
+from .cavitymaps import stable_cavity_maps, track_turn_with_cavity_drifts
 from .latticefile import fast_lattice_files
 from ..MADX.MADX import STEP_BACK_GAP
 from copy import deepcopy
@@ -85,6 +85,27 @@ def _sw_focusing_matrix(
     return np.array([[r11, r12], [r21, r22]])
 
 
+def _closed_orbit(lattice, energy: float, delta: float) -> tuple:
+    """
+    ``(transverse closed orbit at delta, one-turn map linearised about it)``, by Newton's
+    method on :func:`~.cavitymaps.track_turn_with_cavity_drifts`; ``(None, None)`` if it
+    does not converge, as when the ring has no closed orbit.
+    """
+    X = np.zeros(6)
+    X[5] = delta
+    for _ in range(20):
+        Y, J = track_turn_with_cavity_drifts(lattice, energy, X)
+        try:
+            step = np.linalg.solve(J[:4, :4] - np.eye(4), (Y - X)[:4])
+        except np.linalg.LinAlgError:
+            return None, None
+        X[:4] -= step
+        if np.abs(step).max() < 1e-14:
+            Y, J = track_turn_with_cavity_drifts(lattice, energy, X)
+            return X, J
+    return None, None
+
+
 class ocelotLattice(frameworkLattice):
     """
     A line converted to an Ocelot ``MagneticLattice`` and tracked through it.
@@ -99,6 +120,7 @@ class ocelotLattice(frameworkLattice):
     """The lattice object type."""
 
     supports_csr: ClassVar[bool] = True
+    supports_laser_modulation: ClassVar[bool] = True
     supports_lsc: ClassVar[bool] = True
 
     electrons_only: ClassVar[bool] = True
@@ -124,8 +146,8 @@ class ocelotLattice(frameworkLattice):
     in :meth:`run` repeats the sector itself."""
 
     supports_radiation: ClassVar[bool] = True
-    """``cpbd.physics_proc.SpontanRadEffects`` with ``type="dipole"``, one per
-    bend; see :meth:`physproc_radiation`."""
+    """SIMBA's own ``DipoleRadiation`` process, one per bend; see
+    :meth:`physproc_radiation`."""
 
     supports_periodic: ClassVar[bool] = True
     """``cpbd.optics.twiss`` with ``tws0=None``, which defers to
@@ -185,6 +207,13 @@ class ocelotLattice(frameworkLattice):
 
     smooth_param: float = 0.01
     """LSC smoothing parameter."""
+
+    lsc_bounds: List[float] | None = None
+    """The central slice LSC takes the beam size from, in bunch lengths;
+    None leaves Ocelot's ``[-0.4, 0.4]``."""
+
+    lsc_step_profile: bool = False
+    """LSC for a uniform transverse profile, rather than a Gaussian."""
 
     lsc: bool = True
     """Enable LSC."""
@@ -288,7 +317,10 @@ class ocelotLattice(frameworkLattice):
         fast_lattice_files()
         with exceptions.one_edge_order_warning(self.objectname):
             self.lat_obj = self.section.to_ocelot(
-                save=True, Brho=self.rigidity(self.reference_p0c)
+                save=True,
+                Brho=self.rigidity(self.reference_p0c),
+                # only when asked: LAURA 1.1.9 and before have no field_maps here
+                **({"field_maps": True} if self.field_maps else {}),
             )
         self.replace_negative_drifts()
         if self.tw_focusing:
@@ -525,6 +557,8 @@ class ocelotLattice(frameworkLattice):
                     twiss_disp_correction=False,
                     print_progress=False,
                 )
+            if self.mbi_navi is not None:
+                self.mbi_navi = next(p for p in navi.process_table.proc_list if isinstance(p, type(self.mbi_navi)))
 
         self._periodic = None
         self.run_turns(track_pass, start_turn)
@@ -570,9 +604,11 @@ class ocelotLattice(frameworkLattice):
         from ocelot.cpbd.beam import Twiss
         from ocelot.cpbd.optics import periodic_twiss, twiss as ocelot_twiss
 
+        from ocelot.cpbd.optics import lattice_transfer_map
+
         tws0 = Twiss()
         tws0.E = self.reference_energy / 1e9
-        R = self.read_one_turn_map()
+        R = array(lattice_transfer_map(self.lat_obj, tws0.E), dtype=float)
         R[5, 5] = 1.0
         tws0 = periodic_twiss(tws0, R)
         self._periodic = (ocelot_twiss(self.lat_obj, tws0=tws0) or []) if tws0 is not None else []
@@ -619,28 +655,43 @@ class ocelotLattice(frameworkLattice):
 
     def read_closed_orbit(self):
         """
-        Ocelot's periodic Twiss carries the orbit on its first element.
+        The transverse fixed point of the second-order one-turn map, on momentum.
+
+        Not Ocelot's periodic Twiss: that is linear about the axis, so ignores misalignments.
         """
-        periodic = self._ocelot_periodic()
-        if not periodic:
-            return None
-        first = periodic[0]
-        return array(
-            [first.x, first.xp, first.y, first.yp, 0.0, 0.0], dtype=float
-        )
+        orbit, _ = self._closed_orbit_and_map()
+        if orbit is None:
+            warn(f"Ocelot found no closed orbit for {self.objectname}")
+        return orbit
+
+    def _closed_orbit_and_map(self) -> tuple:
+        """
+        ``(closed orbit, one-turn map linearised about it)``, so off-axis sextupoles
+        reach the tune; ``(None, the map about the axis)`` if there is no closed orbit.
+        """
+        energy = self.reference_energy / 1e9
+        orbit, matrix = _closed_orbit(self.lat_obj, energy, 0.0)
+        if orbit is None:
+            return None, track_turn_with_cavity_drifts(self.lat_obj, energy, np.zeros(6))[1]
+        return orbit, matrix
 
     def read_optics_summary(self) -> dict:
         """
         Ocelot keeps the phase advance on the Twiss objects; chromaticity comes
-        from :meth:`chromaticity`.
+        from :meth:`chromaticity`. The phase advance is about the axis, so gives
+        integer tune; fractional tune is the one-turn map's, about the closed orbit.
         """
+        from ...Modules.Matrices import fractional_tune
+
         periodic = self._ocelot_periodic()
         if not periodic:
             return {}
-        summary = {
-            "tune_x_total": float(periodic[-1].mux) / (2 * pi),
-            "tune_y_total": float(periodic[-1].muy) / (2 * pi),
-        }
+        matrix = self.read_one_turn_map()
+        summary = {}
+        for plane in "xy":
+            axis = float(getattr(periodic[-1], f"mu{plane}")) / (2 * pi)
+            shift = (fractional_tune(matrix, plane) - axis + 0.5) % 1 - 0.5
+            summary[f"tune_{plane}_total"] = axis + shift
         try:
             summary["chromaticity_x"], summary["chromaticity_y"] = self.chromaticity()
         except Exception as error:
@@ -650,24 +701,16 @@ class ocelotLattice(frameworkLattice):
     def chromaticity(self, step: float = 1e-4) -> tuple:
         """
         ``(xi_x, xi_y)`` per unit ``dp/p``, by central difference of the tunes at
-        ``p = +-step``, each from the second-order one-turn map linearised about
-        its closed orbit there.
+        ``p = +-step``, each from the one-turn map linearised about its closed
+        orbit there.
         """
-        from numpy import einsum, eye, zeros
-        from numpy.linalg import solve
         from ...Modules.Matrices import fractional_tune
 
-        B, R, T = turn_map_with_cavity_drifts(self.lat_obj, self.reference_energy / 1e9)
-        B = B.ravel()
         tunes = []
         for p in (step, -step):
-            X = zeros(6)
-            X[5] = p
-            for _ in range(5):  # Newton on the transverse closed orbit
-                J = R + 2 * einsum("ijk,k->ij", T, X)
-                residual = B + R @ X + einsum("ijk,j,k->i", T, X, X) - X
-                X[:4] -= solve(J[:4, :4] - eye(4), residual[:4])
-            J = R + 2 * einsum("ijk,k->ij", T, X)
+            X, J = _closed_orbit(self.lat_obj, self.reference_energy / 1e9, p)
+            if X is None:
+                raise ValueError(f"no closed orbit at dp/p = {p}")
             tunes.append([fractional_tune(J, plane) for plane in "xy"])
         beta0 = self.reference_p0c / self.reference_energy
         return tuple(
@@ -677,17 +720,14 @@ class ocelotLattice(frameworkLattice):
 
     def read_one_turn_map(self):
         """
-        One-turn map from ``cpbd.optics.lattice_transfer_map`` (analytic, no tracking).
+        One-turn map, linearised about the closed orbit through each element's second-order map.
 
         Returns
         -------
         numpy.ndarray
             The 6x6 map.
         """
-        from ocelot.cpbd.optics import lattice_transfer_map
-
-        energy_gev = self.reference_energy / 1e9
-        return array(lattice_transfer_map(self.lat_obj, energy_gev), dtype=float)
+        return array(self._closed_orbit_and_map()[1], dtype=float)
 
     def postProcess(self) -> None:
         """
@@ -700,6 +740,8 @@ class ocelotLattice(frameworkLattice):
                 if k == "s":
                     v += self.entrance_s
                 twsdat[k].append(v)
+        # Ocelot's unset attributes (_pending_emit_x) are None, which HDF5 cannot store
+        twsdat = {k: v for k, v in twsdat.items() if any(x is not None for x in v)}
         elements = list(self.create_drifts().values())
         shift = np.cumsum([STEP_BACK_GAP - e.physical.length if e.physical.length < 0 else 0.0 for e in elements])
         # Ocelot tracks a step back as a short forward drift, so its s runs ahead by shift
@@ -714,9 +756,7 @@ class ocelotLattice(frameworkLattice):
                 len(elem_names) - 1,
             )
             twsdat["s"] = list(array(twsdat["s"]) - shift[idx])
-            # encode to bytes: h5py's create_dataset rejects numpy '<U' (and
-            # str) arrays, and save_ocelot_twiss_hdf swallows that error, which
-            # would silently drop the names.
+            # encode to bytes: h5py's create_dataset rejects numpy '<U' (and str) arrays
             twsdat['id'] = [str(n).encode("utf-8") for n in elem_names[idx]]
         save_ocelot_twiss_hdf(
             self,
@@ -806,7 +846,8 @@ class ocelotLattice(frameworkLattice):
 
     def physproc_radiation(self) -> list:
         """
-        One ``SpontanRadEffects`` per dipole, for :meth:`navi_setup`.
+        One :class:`~simba.Codes.Ocelot.radiation.DipoleRadiation` per dipole, for
+        :meth:`navi_setup`.
 
         ``mean`` gives only energy loss (damping); ``quantum`` adds the excitation an
         equilibrium emittance needs.
@@ -814,13 +855,13 @@ class ocelotLattice(frameworkLattice):
         Returns
         -------
         list
-            ``(process, element, radius)`` triples, empty when
-            :attr:`radiation` is off.
+            ``(process, start, end, radius)``: each process runs from its dipole's
+            entrance to the next element's. Empty when :attr:`radiation` is off.
         """
         model = self.radiation
         if model in (None, "off"):
             return []
-        from ocelot.cpbd.physics_proc import SpontanRadEffects
+        from .radiation import DipoleRadiation
 
         out = []
         for name in self.names:
@@ -835,13 +876,14 @@ class ocelotLattice(frameworkLattice):
                 continue
             if not angle or not length:
                 continue
-            proc = SpontanRadEffects(type="dipole")
-            proc.radius = abs(length / angle)
-            proc.energy_loss = True
-            proc.quant_diff = model == "quantum"
-            out.append(
-                (proc, self.lat_obj.sequence[self.names.index(name)], abs(length / angle))
-            )
+            sequence = self.lat_obj.sequence
+            index = self.names.index(name)
+            if index + 1 == len(sequence):
+                warn(f"Ocelot cannot radiate in {name}: nothing follows it to end the process at")
+                continue
+            bend = sequence[index]  # its own angle, so (1 + h x) is in Ocelot's frame
+            proc = DipoleRadiation(bend.angle / bend.l, quantum=model == "quantum")
+            out.append((proc, bend, sequence[index + 1], abs(length / angle)))
         return out
 
     def navi_setup(
@@ -935,18 +977,18 @@ class ocelotLattice(frameworkLattice):
                 self.mbi_navi, self.lat_obj.sequence[0], self.lat_obj.sequence[-1]
             )
         for name, obj in self.elements.items():
-            fieldstr = None
-            if "cavity" in obj.hardware_type.lower():
-                fieldstr = "wakefield_definition"
-            elif "wake" in obj.hardware_type.lower():
-                fieldstr = "field_definition"
+            wake_definition = (
+                getattr(obj.simulation, "wakefield_definition", None)
+                if any(t in obj.hardware_type.lower() for t in ("cavity", "wake"))
+                else None
+            )
             if (
-                fieldstr is not None
-                and self.wakefield_enable
-                and getattr(obj.simulation, fieldstr) is not None
+                self.wakefield_enable
+                and getattr(obj.simulation, "wakefield_enable", True)
+                and wake_definition is not None
             ):
                 wake, w_ind = self.physproc_wake(
-                    name, getattr(obj.simulation, fieldstr), obj.cavity.n_cells
+                    name, wake_definition, obj.cavity.n_cells
                 )
                 navi_processes += [wake]
                 navi_locations_start += [self.lat_obj.sequence[w_ind]]
@@ -965,12 +1007,23 @@ class ocelotLattice(frameworkLattice):
                 navi_processes += [self.physproc_beamtransform(tws=twsobj)]
                 navi_locations_start += [self.lat_obj.sequence[self.names.index(name)]]
                 navi_locations_end += [self.lat_obj.sequence[self.names.index(name)]]
+            if (
+                obj.hardware_type.lower() == "wiggler"
+                and getattr(obj, "laser", None) is not None
+                and obj.laser.peak_power
+            ):
+                from .laserheater import WigglerLaserModulator
+
+                i = self.names.index(name)
+                navi_processes += [WigglerLaserModulator(obj)]
+                navi_locations_start += [self.lat_obj.sequence[i]]
+                navi_locations_end += [self.lat_obj.sequence[i + 1]]
         sval_in = self.section_s_values(at_entrance=True)
         sval_out = self.section_s_values(at_entrance=False)
-        for bend, loc, _ in self.physproc_radiation():
+        for bend, start, end, _ in self.physproc_radiation():
             navi_processes += [bend]
-            navi_locations_start += [loc]
-            navi_locations_end += [loc]
+            navi_locations_start += [start]
+            navi_locations_end += [end]
         recorded = self.screens_and_markers_and_bpms + self.apertures
 
         def t_reference(s):
@@ -1067,6 +1120,9 @@ class ocelotLattice(frameworkLattice):
         from ocelot.cpbd.sc import LSC
         lsc = LSC()
         lsc.smooth_param = self.smooth_param
+        lsc.step_profile = self.lsc_step_profile
+        if self.lsc_bounds is not None:
+            lsc.bounds = list(self.lsc_bounds)
         return lsc
 
     def physproc_sc(self, grids: List[int]) -> "SpaceCharge":
@@ -1122,14 +1178,14 @@ class ocelotLattice(frameworkLattice):
     def csr_regions(self) -> list:
         """
         ``(start, end)`` elements of each run of bends: from its first bend to the
-        element before the next cavity (or the end), so the CSR in the drifts after
-        a chicane is kept.
+        element before the next cavity or undulator (or the end), so the CSR in the
+        drifts after a chicane is kept.
         """
-        from ocelot.cpbd.elements import Bend, Cavity, RBend, SBend, TDCavity, TWCavity
+        from ocelot.cpbd.elements import Bend, Cavity, RBend, SBend, TDCavity, TWCavity, Undulator
         regions, start = [], None
         sequence = self.lat_obj.sequence
         for i, element in enumerate(sequence):
-            if isinstance(element, (Cavity, TWCavity, TDCavity)):
+            if isinstance(element, (Cavity, TWCavity, TDCavity, Undulator)):
                 if start is not None:
                     regions.append((sequence[start], sequence[i - 1]))
                 start = None

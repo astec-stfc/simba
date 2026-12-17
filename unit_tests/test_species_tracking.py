@@ -17,7 +17,7 @@ import simba.Modules.Beams as rbf
 from simba import exceptions
 from simba.Codes.Generators import frameworkGenerator
 
-BMAD_SO = os.path.expanduser("~/Documents/bmad-ecosystem/production/lib/libtao.so")
+from helpers import BMAD_SO
 
 needs_bmad = pytest.mark.skipif(not os.path.exists(BMAD_SO), reason="Bmad libtao not installed")
 
@@ -25,7 +25,7 @@ CODES = [
     pytest.param("xsuite", marks=pytest.mark.skipif(
         importlib.util.find_spec("xtrack") is None, reason="xtrack not installed")),
     pytest.param("bmad", marks=needs_bmad),
-    pytest.param("astra", marks=pytest.mark.needs_container),
+    pytest.param("astra", marks=[pytest.mark.needs_container, pytest.mark.local_only]),
     pytest.param("gpt", marks=pytest.mark.skipif(
         "GPTLICENSE" not in os.environ, reason="requires a local GPT install and GPTLICENSE env var")),
 ]
@@ -114,7 +114,12 @@ def _run(tmp_path, code, seed, inputs=None):
         framework["LINE"].libtao = BMAD_SO
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        framework.track()
+        try:
+            framework.track()
+        except FileNotFoundError as error:  # ASTRA: not in the image, and no copy of the user's to mount
+            if "simba-codes fetch" in str(error):
+                pytest.skip(str(error))
+            raise
     return framework.subdirectory
 
 

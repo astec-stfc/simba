@@ -90,6 +90,18 @@ class CrystalWithoutChannellingWarning(PhysicsWarning):
         )
 
 
+class UnmodelledElementsWarning(UnsupportedWarning):
+    """Elements in a line whose code passes particles through them as drifts."""
+
+    def __init__(self, line: str, code: str, elements: list):
+        super().__init__(
+            f"{_line(line)} is run by {code}, which models only its interaction and "
+            f"drifts the particles straight through everything else, so these elements "
+            f"have no effect: {', '.join(elements)}. Give them a line of their own in "
+            "another code."
+        )
+
+
 class BunchLengthWarning(PhysicsWarning):
     """BDSIM's matrix integrators, which time every particle as the reference."""
 
@@ -140,11 +152,51 @@ class CollectiveUnsupportedWarning(UnsupportedWarning):
         )
 
 
+class LaserModulationUnsupportedWarning(UnsupportedWarning):
+    """A wiggler with a laser (a laser heater), in a code that ignores the laser."""
+
+    def __init__(self, line: str, code: str, wigglers: list, alternatives: str):
+        super().__init__(
+            f"{_line(line)} has a laser in {', '.join(wigglers)}, but {code} "
+            f"tracks it as a plain wiggler, so the laser energy modulation is "
+            f"not modelled. {alternatives}"
+        )
+
+
+class LaserTimeProfileUnsupportedWarning(UnsupportedWarning):
+    """A laser with a time profile, in a code whose laser pulse is Gaussian only."""
+
+    def __init__(self, line: str, code: str, wigglers: list, alternatives: str):
+        super().__init__(
+            f"{_line(line)} gives the laser in {', '.join(wigglers)} a time "
+            f"profile, but {code} only takes a Gaussian pulse: it uses "
+            f"pulse_duration_fwhm, and leaves the laser off without one. {alternatives}"
+        )
+
+
+class LaserPulseIgnoredWarning(PhysicsWarning):
+    """A laser heater in elegant with no time profile: elegant's laser is CW."""
+
+    def __init__(self, line: str, wiggler: str, reasons: list):
+        super().__init__(
+            f"{_line(line)}: elegant has no laser pulse length, so without a time "
+            f"profile (laser.field_definition) the laser in {wiggler} is CW at its "
+            f"peak power: {'; '.join(reasons)}."
+        )
+
+
 class UnreadableSettingWarning(SettingWarning):
     """A tracking entry simba cannot read, and so drops."""
 
     def __init__(self, line: str, error: Exception):
         super().__init__(f"{_line(line)}: {error}")
+
+
+class UnreadableWakeWarning(SettingWarning):
+    """A wake file that cannot be loaded, and so is dropped."""
+
+    def __init__(self, line: str, element: str, filename: str, error: Exception, code: str):
+        super().__init__(f"{_line(line)}: could not load {element}'s wake {filename} ({error}); {code} drops it.")
 
 
 class ProgramsUnsupportedWarning(UnsupportedWarning):
@@ -155,6 +207,57 @@ class ProgramsUnsupportedWarning(UnsupportedWarning):
             f"{_line(line)} programs {', '.join(elements)} over turns, but "
             f"{code} has no way to change an element between turns here. "
             f"{alternatives}"
+        )
+
+
+class GradientsUnsupportedWarning(UnsupportedWarning):
+    """Gradients asked for in a code that cannot differentiate its tracking."""
+
+    def __init__(self, line: str, code: str, parameters: list, alternatives: str):
+        super().__init__(
+            f"{_line(line)} carries gradients for {', '.join(parameters)}, but "
+            f"{code} cannot differentiate its tracking, so they stop here. "
+            f"{alternatives} Or set 'gradients: {{finite_difference: true}}' on the line "
+            "to carry them by re-running it."
+        )
+
+
+class StaleGradientsWarning(SettingWarning):
+    """Gradients resumed from a saved input beam tracked with other parameter values."""
+
+    def __init__(self, line: str, filename: str, changed: dict):
+        values = ", ".join(f"{p} = {saved:g} (now {now:g})" for p, (saved, now) in changed.items())
+        super().__init__(
+            f"{_line(line)} picks its gradients up from {filename}, whose beam was tracked with "
+            f"{values}. The gradients are right for that beam, not for the lattice as it is now; "
+            "track from further upstream for those."
+        )
+
+
+class GradientsNotResumedWarning(SettingWarning):
+    """Gradients resumed from a saved input beam, without some of the parameters upstream."""
+
+    def __init__(self, line: str, filename: str | None, parameters: list):
+        saved = f"the gradients saved with it in {filename} lack" if filename else "no gradients were saved with it, so it lacks"
+        super().__init__(
+            f"{_line(line)} starts from a saved beam, but {saved} {', '.join(parameters)}, "
+            "upstream of it: they were added since that beam was tracked, or a line between them "
+            "could not carry gradients then. Track from further upstream to include them."
+        )
+
+
+class GradientNotSmoothWarning(SettingWarning):
+    """Finite-difference gradients through output that jumps or kinks at the step taken."""
+
+    def __init__(self, line: str, parameter: str, outputs: list):
+        more = f" and {len(outputs) - 5} more" if len(outputs) > 5 else ""
+        super().__init__(
+            f"{_line(line)}: the finite-difference gradients for {parameter} are not smooth at "
+            f"{', '.join(outputs[:5])}{more}: the runs either side of the real one disagree on the slope. "
+            "The code's output jumps or kinks at this step (nearest-grid-point space charge "
+            "does), or the step is too large for its curvature, so treat these tangents as "
+            "unreliable; a smoother solver, or a different gradients: finite_difference: step, "
+            "may help."
         )
 
 
@@ -311,6 +414,19 @@ class RampTooSteepWarning(PhysicsWarning):
             f"{_line(line)} ramps by up to {needed:.4g} eV a turn, but its "
             f"cavities total {voltage:.4g} V. No synchronous phase supplies "
             "that, so the beam falls off the ramp."
+        )
+
+
+class OffHarmonicWarning(PhysicsWarning):
+    """A ramp with ``rf: follow`` and a cavity off a whole harmonic at injection."""
+
+    def __init__(self, line: str, cavity: str, harmonic: float):
+        slip = 360 * (harmonic - round(harmonic))
+        super().__init__(
+            f"{_line(line)} ramps with rf: follow, which scales {cavity}'s frequency "
+            f"from the one given, but that is harmonic {harmonic:.7g} of the revolution "
+            f"at injection, so its bucket slips {slip:+.3g} degrees a turn. Give the "
+            "frequency at the injection harmonic."
         )
 
 
@@ -597,6 +713,16 @@ class NeutralSpeciesError(SimbaError, ValueError):
             f"{line} is tracked by {code}, but the species it is given to track is "
             f"{species}, which has no charge: no tracking code steers it. Set "
             "``input: species`` to a charged species; photons are carried alongside."
+        )
+
+
+class GradientChainError(SimbaError, ValueError):
+    """Gradients reaching a line that changes the beam in a way they cannot follow."""
+
+    def __init__(self, line: str, reason: str):
+        super().__init__(
+            f"{_line(line)} carries gradients, but {reason}, which "
+            "breaks the chain. Remove it, or start the gradients after this line."
         )
 
 

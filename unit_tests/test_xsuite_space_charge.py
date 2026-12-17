@@ -1,4 +1,5 @@
-"""Space charge in Xsuite: ``charge: space_charge_mode: 3d``, as Ocelot reads it."""
+"""Space charge in Xsuite: ``charge: space_charge_mode: 3d``, as Ocelot reads it;
+and intrabeam scattering in a ring, ``charge: ibs``, and its Touschek lifetime."""
 
 import os
 import shutil
@@ -14,10 +15,12 @@ import simba.Framework as fw
 import simba.Modules.Beams as rbf
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
-from laura.models.element import Marker, Quadrupole
+from laura.models.element import Collimator, Dipole, Marker, Quadrupole
+from scipy.constants import c
 from simba import exceptions
 from simba.Codes.Generators import frameworkGenerator
 from simba.Codes.Xsuite.Xsuite import xsuiteLattice
+from helpers import fodo_machine, fodo_quads
 
 LENGTH = 2.0
 ENVELOPE_GROWTH = 1.496
@@ -52,13 +55,14 @@ def _machine(tmp_path, quadrupole=False):
     return machine, section
 
 
-def _beam(directory, charge, particles):
-    """Cold and round. Generated once per module: ``frameworkGenerator`` is
-    unseeded, so both arms of a comparison must be handed the same file."""
+def _beam(directory, charge, particles, sigma_p=1):
+    """Round, and cold unless given a transverse momentum spread ``sigma_p`` [eV/c].
+    Generated once per module: ``frameworkGenerator`` is unseeded, so both arms
+    of a comparison must be handed the same file."""
     frameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="START.openpmd.hdf5", initial_momentum=5e6,
-        sigma_x=1e-3, sigma_px=1, sigma_y=1e-3, sigma_py=1,
+        sigma_x=1e-3, sigma_px=sigma_p, sigma_y=1e-3, sigma_py=sigma_p,
         sigma_z=1e-3, sigma_pz=1,
         gaussian_cutoff_x=5, gaussian_cutoff_y=5, gaussian_cutoff_z=5,
         gaussian_cutoff_px=5, gaussian_cutoff_py=5, gaussian_cutoff_pz=5,
@@ -70,6 +74,13 @@ def _beam(directory, charge, particles):
 @pytest.fixture(scope="module")
 def bunch(tmp_path_factory):
     return _beam(tmp_path_factory.mktemp("bunch"), 100e-12, 20000)
+
+
+@pytest.fixture(scope="module")
+def warm(tmp_path_factory):
+    """2 keV/c of transverse momentum spread: enough for a Touschek scattering to
+    throw a particle out of the ring's acceptance."""
+    return _beam(tmp_path_factory.mktemp("warm"), 100e-12, 2000, sigma_p=2e3)
 
 
 @pytest.fixture(scope="module")
@@ -289,6 +300,118 @@ def test_a_resized_grid_holds_a_bunch_that_outgrew_the_first(tmp_path, strong):
     assert _off_grid(as_sized)
     assert not _off_grid(resized)
     assert _last_grid(resized) > 4 * _last_grid(as_sized)
+
+
+def _bent_fodo():
+    """The FODO with a bend between its quadrupoles, taking the ring above transition."""
+    quads = fodo_quads()
+    for quad, k1l in zip(quads, (-0.5, 0.5)):
+        quad.magnetic.k1l = k1l
+    bend = Dipole(
+        name="BEND1", machine_area="FODO", magnetic={"length": 1.0, "angle": 0.5},
+        physical={"length": 1.0, "middle": {"x": 0.0, "y": 0.0, "z": 2.0}},
+    )
+    return [quads[0], bend, quads[1]]
+
+
+def _ring(tmp_path, beam, charge, closed=True, middle=None, cavity=False):
+    """The FODO ring of ``helpers``, over three turns, with ``charge`` as its charge block."""
+    machine, _, section = fodo_machine(
+        tmp_path, closed=closed, middle=middle, cavity=cavity, cavity_length=0.2 if cavity else 0.0
+    )
+    settings = fw.FrameworkSettings()
+    settings.files = {
+        "FODO": {
+            "code": "xsuite", "charge": charge, "input": {},
+            "output": {"start_element": "M1", "end_element": "M3"},
+            "tracking": {"turns": 3}, "lsc_enable": False, "csr_enable": False,
+        }
+    }
+    settings.layout = machine.layout
+    settings.section = section
+    settings.element_list = f"{tmp_path}/lattice"
+    framework = fw.Framework(machine=machine, directory=str(tmp_path / "run"), clean=True, verbose=False)
+    framework.loadSettings(settings=settings)
+    shutil.copy(beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        framework.track()
+    out = _read(os.path.join(framework.subdirectory, "M3.openpmd.hdf5"))
+    return framework["FODO"], out, [str(w.message) for w in caught]
+
+
+@pytest.mark.parametrize("model", ["kinetic", "nagaitsev", "bjorken-mtingwa"])
+def test_ibs_kicks_the_beam_every_turn(model, tmp_path, bunch):
+    """Off, the beam is tracked as before; on, each particle is kicked (above
+    transition, where the analytical kicks hold). Three turns of heating are too
+    little to show in the beam's spread above its own sampling noise."""
+    _, off, _ = _ring(tmp_path / "off", bunch, {"space_charge_mode": "False"}, middle=_bent_fodo())
+    lattice, on, caught = _ring(
+        tmp_path / "on", bunch, {"space_charge_mode": "False", "ibs": model}, middle=_bent_fodo()
+    )
+    assert "simba_ibs" in lattice.line.element_names
+    assert not any("IBS" in w for w in caught)
+    kick = np.asarray(on.px.val) - np.asarray(off.px.val)
+    assert 0 < np.std(kick) < 0.1 * np.std(off.px.val)
+
+
+def test_below_transition_an_analytical_ibs_kick_becomes_the_kinetic_one(tmp_path, faint):
+    import xfields as xf
+
+    lattice, _, caught = _ring(tmp_path, faint, {"space_charge_mode": "False", "ibs": "nagaitsev"})
+    assert any("holds only above transition" in w for w in caught)
+    assert isinstance(lattice.line["simba_ibs"], xf.IBSKineticKick)
+
+
+@pytest.mark.parametrize("charge, closed, message", [
+    ({"ibs": "touschek"}, True, "IBS model 'touschek' is not one of"),
+    ({"ibs": "kinetic"}, False, "needs a periodic line tracked over turns"),
+])
+def test_ibs_that_cannot_be_applied_is_warned_about(charge, closed, message, tmp_path, faint):
+    lattice, _, caught = _ring(tmp_path, faint, {"space_charge_mode": "False", **charge}, closed=closed)
+    assert any(message in w for w in caught)
+    assert "simba_ibs" not in lattice.line.element_names
+
+
+def _touschek(tmp_path, beam, cavity=True, collimator=True):
+    """The bent FODO's Touschek lifetime, with RF on the stable side of transition and
+    an 8 mm collimator where the dispersion is about 1 m; and the warnings."""
+    middle = _bent_fodo()
+    if collimator:
+        middle.insert(1, Collimator(
+            name="COL", machine_area="FODO", aperture={"shape": "circular", "radius": 8e-3},
+            physical={"length": 0.1, "middle": {"x": 0.0, "y": 0.0, "z": 1.375}},
+        ))
+    ring_length = 4.0 + 1.5 * 0.2  # where fodo_machine puts M3, after a 0.2 m cavity
+    beta = 5e6 / np.hypot(5e6, 510998.95)
+    rf = cavity and {
+        "cavity": {"frequency": 10 * c * beta / ring_length, "phase": 270.0},
+        "simulation": {"field_amplitude": 2.0e4},
+    }
+    lattice, _, _ = _ring(tmp_path, beam, {"space_charge_mode": "False"}, middle=middle, cavity=rf)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = lattice.run_touschek_lifetime(markers=4, events=500, acceptance_turns=64, seed=1)
+    return result, [str(w.message) for w in caught]
+
+
+def test_a_touschek_lifetime_is_no_shorter_than_its_scattering_rate_allows(tmp_path, warm):
+    result, _ = _touschek(tmp_path, warm)
+    assert 0 < result.lifetime_scattering <= result.lifetime_tracking < np.inf
+
+
+@pytest.mark.parametrize("beam, cavity, collimator, message", [
+    ("faint", True, True, "too cold for a Touschek scattering"),
+    ("warm", True, False, "the ring's apertures do not bound it"),
+    ("warm", False, True, "needs RF"),
+])
+def test_a_touschek_lifetime_that_cannot_be_found_is_warned_about(
+    beam, cavity, collimator, message, tmp_path, request
+):
+    """Rather than leave xfields' generator drawing for ever, or failing on no 6D orbit."""
+    result, caught = _touschek(tmp_path, request.getfixturevalue(beam), cavity, collimator)
+    assert result is None
+    assert any(message in w for w in caught)
 
 
 def _space_charge_kick(fftplan):

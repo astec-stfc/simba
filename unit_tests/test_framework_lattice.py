@@ -14,6 +14,7 @@ from simba.Modules.Twiss.astra import read_s_offset
 from simba.Modules.units import UnitValue
 from laura.models.element import Quadrupole, Element, PhysicalBaseElement
 from laura.models.physical import PhysicalElement
+from helpers import JFEL_MISSING, jfel_master_lattice
 
 @pytest.fixture
 def framework_with_elements(tmp_path):
@@ -272,10 +273,9 @@ def test_variable_chicane_set_angle_is_idempotent(clara):
 @pytest.mark.parametrize("tw_focusing, model", [(None, "TW1"), (True, "TW1"), (False, "SRS")])
 def test_tw_focusing_from_def_reaches_elegant(tmp_path, tw_focusing, model):
     """`tw_focusing` in a .def file block switches the TravellingWave body-focus model."""
-    import os
-    ml = os.environ.get("JFEL_MASTER_LATTICE", os.path.expanduser("~/Documents/laura-lattices-gh/JFEL/"))
-    if not os.path.isdir(ml):
-        pytest.skip("JFEL master lattice not available")
+    ml = jfel_master_lattice()
+    if ml is None:
+        pytest.skip(JFEL_MISSING)
     f = sfw.Framework(directory=str(tmp_path), clean=False, verbose=False,
                       master_lattice=ml, generator_defaults="/jfel.yaml")
     f.loadSettings("Lattices/jfel_combined.def")
@@ -291,10 +291,9 @@ def test_tw_focusing_from_def_reaches_elegant(tmp_path, tw_focusing, model):
 
 def _jfel_linac(tmp_path, code, overlap):
     """The JFEL Linac in `code`, with S02 BPM-01 moved `overlap` m back inside QUAD-01."""
-    import os
-    ml = os.environ.get("JFEL_MASTER_LATTICE", os.path.expanduser("~/Documents/laura-lattices-gh/JFEL/"))
-    if not os.path.isdir(ml):
-        pytest.skip("JFEL master lattice not available")
+    ml = jfel_master_lattice()
+    if ml is None:
+        pytest.skip(JFEL_MISSING)
     f = sfw.Framework(directory=str(tmp_path / f"{code}{overlap}"), clean=False, verbose=False,
                       master_lattice=ml, generator_defaults="/jfel.yaml")
     f.loadSettings("Lattices/jfel_combined.def")
