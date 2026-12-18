@@ -183,9 +183,20 @@ class _LegacyLoader(importlib.abc.Loader):
         module.__spec__ = self._real_spec
 
 
+# `from simba.Modules import Beams` imports simba.modules.Beams, because the parent is already
+# the renamed module; so serve each legacy leaf under its parent's new name too
+_UNDER_NEW_PARENT = {
+    key: current
+    for legacy, current in LEGACY_MODULES.items()
+    for parent, _, leaf in [legacy.rpartition(".")]
+    for key in [f"{LEGACY_MODULES.get(parent, parent)}.{leaf}"]
+    if key not in (legacy, current)
+}
+
+
 class _LegacyFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname: str, path=None, target=None):
-        current = LEGACY_MODULES.get(fullname)
+        current = LEGACY_MODULES.get(fullname) or _UNDER_NEW_PARENT.get(fullname)
         if current is None:
             return None
         return importlib.util.spec_from_loader(

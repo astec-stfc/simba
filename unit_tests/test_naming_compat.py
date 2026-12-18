@@ -17,6 +17,7 @@ nothing.
 import importlib
 import pathlib
 import sys
+import types
 import warnings
 
 import pytest
@@ -126,6 +127,29 @@ class TestLegacyModulePaths:
             warnings.simplefilter("ignore")
             importlib.import_module("simba.Modules.Beams.Particles")
         assert beams.Particles is Particles
+
+    def test_from_legacy_package_import_legacy_submodule(self):
+        """`from simba.Modules import Beams` imports simba.modules.Beams: the parent is already the renamed module."""
+        checked = 0
+        for old, new in LEGACY_MODULES.items():
+            parent, _, leaf = old.rpartition(".")
+            if parent not in LEGACY_MODULES or f"{LEGACY_MODULES[parent]}.{leaf}" == new:
+                continue  # an unchanged leaf is found natively
+            if new in self._UNIMPORTABLE or _import_optional(new) is None:
+                continue
+            package = importlib.import_module(LEGACY_MODULES[parent])
+            if not isinstance(getattr(package, leaf, None), (types.ModuleType, type(None))):
+                continue  # a same-named class wins, see the test above
+            # an earlier legacy import leaves the leaf on the package, and from-import would just read it
+            package.__dict__.pop(leaf, None)
+            sys.modules.pop(f"{package.__name__}.{leaf}", None)
+            namespace = {}
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                exec(f"from {parent} import {leaf}", namespace)
+            assert namespace[leaf] is importlib.import_module(new), old
+            checked += 1
+        assert checked > 20
 
 
 class TestInstanceMethodAndFieldAliases:
