@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from helpers import BentLine
-from simba.Codes.Elegant.Elegant import elegantLattice
-from simba.Framework_objects import frameworkLattice
+from simba.codes.elegant.elegant import ElegantLattice
+from simba.framework_objects import FrameworkLattice
 
 
 class FakeLine:
@@ -21,9 +21,9 @@ class FakeLine:
         self.objectname = "RING"
         self.supports_turns = supports
 
-    turns = frameworkLattice.turns
-    check_turns_supported = frameworkLattice.check_turns_supported
-    codes_that_can = frameworkLattice.codes_that_can
+    turns = FrameworkLattice.turns
+    check_turns_supported = FrameworkLattice.check_turns_supported
+    codes_that_can = FrameworkLattice.codes_that_can
 
 
 def test_no_setting_means_one_turn():
@@ -118,8 +118,8 @@ class NamingLine:
         self.colliding_outputs = set(colliding)
         self.objectname = name
 
-    turns = frameworkLattice.turns
-    output_basename = frameworkLattice.output_basename
+    turns = FrameworkLattice.turns
+    output_basename = FrameworkLattice.output_basename
 
 
 def test_a_single_turn_run_is_unchanged():
@@ -231,7 +231,7 @@ def test_a_monitor_records_one_row_per_particle_per_turn():
 
 
 def test_selecting_a_turn_keeps_one_row_per_particle():
-    from simba.Codes.Xsuite.Xsuite import _select_turn
+    from simba.codes.xsuite.xsuite import _select_turn
 
     data = tracked_monitor(4, 3).data.to_dict()
     for turn in range(3):
@@ -241,7 +241,7 @@ def test_selecting_a_turn_keeps_one_row_per_particle():
 
 
 def test_every_particle_appears_once_in_a_turn():
-    from simba.Codes.Xsuite.Xsuite import _select_turn
+    from simba.codes.xsuite.xsuite import _select_turn
 
     data = tracked_monitor(4, 3).data.to_dict()
     ids = np.asarray(_select_turn(data, 1)["particle_id"])
@@ -249,7 +249,7 @@ def test_every_particle_appears_once_in_a_turn():
 
 
 def test_the_turns_partition_the_record():
-    from simba.Codes.Xsuite.Xsuite import _select_turn
+    from simba.codes.xsuite.xsuite import _select_turn
 
     data = tracked_monitor(4, 3).data.to_dict()
     total = sum(np.asarray(_select_turn(data, t)["x"]).size for t in range(3))
@@ -257,7 +257,7 @@ def test_the_turns_partition_the_record():
 
 
 def test_a_dump_without_at_turn_is_returned_untouched():
-    from simba.Codes.Xsuite.Xsuite import _select_turn
+    from simba.codes.xsuite.xsuite import _select_turn
 
     data = {"x": [1, 2, 3]}
     assert _select_turn(data, 0) is data
@@ -291,9 +291,9 @@ def test_a_navigator_can_be_rewound_for_the_next_turn():
 def test_the_ocelot_loop_rebuilds_the_navigator_each_turn():
     """Monitor filenames are fixed when it is built: a shared navigator
     would write every turn to one file."""
-    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+    from simba.codes.ocelot.ocelot import OcelotLattice
 
-    source = inspect.getsource(ocelotLattice.run)
+    source = inspect.getsource(OcelotLattice.run)
     assert "self.navi_setup(" in source
     assert "turn=" in source
     # Called, not merely mentioned -- the comment above the loop names
@@ -304,7 +304,7 @@ def test_the_ocelot_loop_rebuilds_the_navigator_each_turn():
 def test_elegant_no_longer_hardcodes_one_pass():
     """Every ``run_control`` site passed the literal 1. Counted against
     ``n_passes=`` so a new command does not break it."""
-    source = inspect.getsource(elegantLattice)
+    source = inspect.getsource(ElegantLattice)
     assert "n_passes=1" not in source
     assert source.count("n_passes=") == source.count("n_passes=self.turns")
     assert source.count("n_passes=self.turns") >= 3

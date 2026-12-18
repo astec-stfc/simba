@@ -10,11 +10,11 @@ import pytest
 
 pytest.importorskip("cheetah")
 
-import simba.Framework as fw
+import simba.framework as fw
 from simba import exceptions
-from simba.Codes.Generators.Generators import frameworkGenerator
-from simba.Modules import Twiss as rtf
-from simba.Modules.gradients import lab_array, read_gradients
+from simba.codes.generators.generators import FrameworkGenerator
+from simba.modules import twiss as rtf
+from simba.modules.gradients import lab_array, read_gradients
 from laura.models.element import Marker, RFCavity, Screen
 from helpers import fodo_machine, fodo_quads, read_beam, skip_missing
 
@@ -44,13 +44,13 @@ def _framework(tmp_path, middle, lines, parameters, finite_difference=()):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     # one beam for every run: the generator draws from numpy's global state, so seed it and put
     # the state back. MAD-X's finite differences are within 1e-6 of the tolerance for some beams
     # (the worst of seeds 0 to 5 is 1.1 times it; seed 5 is 0.03), so which beam the test gets matters.
     state = np.random.get_state()
     np.random.seed(5)
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": framework.subdirectory},
         filename="M1.openpmd.hdf5",
         initial_momentum=5e6,
@@ -63,7 +63,7 @@ def _framework(tmp_path, middle, lines, parameters, finite_difference=()):
 
 def _value(framework, parameter):
     name, key = parameter.split(":")
-    return reduce(getattr, key.split("."), framework.getElement(name))
+    return reduce(getattr, key.split("."), framework.get_element(name))
 
 
 def _track(framework, line, changes={}, beams=("M3",)):
@@ -73,12 +73,12 @@ def _track(framework, line, changes={}, beams=("M3",)):
     """
     original = {parameter: _value(framework, parameter) for parameter in changes}
     for parameter, value in changes.items():
-        framework.modifyElement(*parameter.split(":"), value)
+        framework.modify_element(*parameter.split(":"), value)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         framework.track()
     for parameter, value in original.items():
-        framework.modifyElement(*parameter.split(":"), value)
+        framework.modify_element(*parameter.split(":"), value)
     subdir = framework.subdirectory
     particles = {name: lab_array(read_beam(subdir, name)) for name in beams}
     twiss = os.path.join(subdir, f"{line}_twiss.cheetah.hdf5")
@@ -218,7 +218,7 @@ def test_finite_differences_follow_a_collective_effect(tmp_path):
     """
     skip_missing("ocelot")
     framework = _split_fodo(tmp_path, code_b="ocelot", finite_difference=["B"])
-    framework.latticeObjects["B"].lsc_enable = True
+    framework.lattice_objects["B"].lsc_enable = True
     assert not _not_smooth(framework)
 
     grads = read_gradients(os.path.join(framework.subdirectory, "B_gradients.ocelot.hdf5"))
@@ -232,7 +232,7 @@ def test_finite_differences_warn_where_the_output_jumps(tmp_path):
     """
     skip_missing("ocelot")
     framework = _split_fodo(tmp_path, code_b="ocelot", finite_difference=["B"])
-    line = framework.latticeObjects["B"]
+    line = framework.lattice_objects["B"]
     line.file_block["charge"]["space_charge_mode"] = "3D"
     line.file_block["gradients"]["finite_difference"] = {"step": 1e-2}
     assert _not_smooth(framework)
@@ -279,7 +279,7 @@ def test_resuming_warns_of_an_upstream_parameter_added_since(tmp_path):
 def test_resuming_from_a_beam_tracked_with_other_values_warns(tmp_path):
     framework = _split_fodo(tmp_path)
     _track(framework, "B")
-    framework.modifyElement("QUAD1F", "k1l", -1.1)
+    framework.modify_element("QUAD1F", "k1l", -1.1)
     with pytest.warns(exceptions.StaleGradientsWarning, match=r"QUAD1F:k1l = -1 \(now -1.1\)"):
         framework.track(startfile="B")
     # still the gradients of the beam B was given
@@ -288,7 +288,7 @@ def test_resuming_from_a_beam_tracked_with_other_values_warns(tmp_path):
 
 def test_rematching_breaks_the_chain(tmp_path):
     framework = _split_fodo(tmp_path)
-    framework.latticeObjects["B"].file_block["input"]["twiss"] = {"beta_x": 5.0, "alpha_x": 0.0}
+    framework.lattice_objects["B"].file_block["input"]["twiss"] = {"beta_x": 5.0, "alpha_x": 0.0}
     with warnings.catch_warnings(), pytest.raises(exceptions.GradientChainError):
         warnings.simplefilter("ignore")
         framework.track()
@@ -299,8 +299,8 @@ def test_the_differentiable_reference_time_is_the_written_one(p0):
     """The tangents' reference time (torch) is the forward run's (numpy), and differentiates where p == p0."""
     import torch
     from torch.func import jvp
-    from simba.FrameworkHelperFunctions import reference_time as written
-    from simba.Modules.Beams.cheetah import reference_time
+    from simba.framework_helper_functions import reference_time as written
+    from simba.modules.beams.cheetah import reference_time
 
     mass, start = 0.511e6, (1e-9, 2.0, p0)
     p = torch.tensor(30e6, dtype=torch.float64)

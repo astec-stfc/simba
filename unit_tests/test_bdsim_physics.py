@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 
 from simba import exceptions
-from simba.Modules import constants
+from simba.modules import constants
 
 pytest.importorskip("pybdsim")
-from simba.Codes.BDSIM.BDSIM import bdsimLattice, match_samplers  # noqa: E402
+from simba.codes.bdsim.bdsim import BdsimLattice, match_samplers  # noqa: E402
 
 needs_bdsim = pytest.mark.skipif(shutil.which("bdsim") is None, reason="BDSIM not installed")
 
@@ -41,10 +41,10 @@ needs_bdsim = pytest.mark.skipif(shutil.which("bdsim") is None, reason="BDSIM no
 )
 def test_the_physics_list_and_options_come_from_the_tracking_block(tracking, physics_list, options):
     line = SimpleNamespace(file_block={"tracking": tracking})
-    line.physics_list = bdsimLattice.physics_list.fget(line)
-    line.secondaries = bdsimLattice.secondaries.fget(line)
+    line.physics_list = BdsimLattice.physics_list.fget(line)
+    line.secondaries = BdsimLattice.secondaries.fget(line)
     assert line.physics_list == physics_list
-    assert bdsimLattice.bdsim_options.fget(line) == options
+    assert BdsimLattice.bdsim_options.fget(line) == options
 
 
 def test_a_marker_without_a_sampler_shares_one_at_the_same_s():
@@ -66,9 +66,9 @@ def _collimator_line(tmp_path, tracking, npart=400, element=None, seed=None):
     from laura.exporters.yaml_exporter import export_machine
     from laura.models.element import Collimator, Marker
 
-    import simba.Framework as fw
-    import simba.Modules.Beams as rbf
-    from simba.Codes.Generators import frameworkGenerator
+    import simba.framework as fw
+    import simba.modules.beams as rbf
+    from simba.codes.generators import FrameworkGenerator
 
     def marker(name, z):
         return Marker(name=name, machine_area="LINE", hardware_class="Marker",
@@ -84,7 +84,7 @@ def _collimator_line(tmp_path, tracking, npart=400, element=None, seed=None):
                     layout={"default_layout": "l", "layouts": {"l": ["LINE"]}})
     export_machine(path=f"{tmp_path}/lattice", machine=machine, overwrite=True)
     if seed is None:
-        frameworkGenerator(
+        FrameworkGenerator(
             global_parameters={"master_subdir": str(tmp_path)}, filename="seed.openpmd.hdf5",
             initial_momentum=100e6, sigma_x=1e-3, sigma_px=1e3, sigma_y=1e-3, sigma_py=1e3,
             sigma_z=1e-4, sigma_pz=1e4, charge=1e-12, number_of_particles=npart,
@@ -99,12 +99,12 @@ def _collimator_line(tmp_path, tracking, npart=400, element=None, seed=None):
     settings.layout, settings.section = machine.layout, section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path / "run"), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(tmp_path / "seed.openpmd.hdf5", os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         framework.track()
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, os.path.join(framework.subdirectory, "M3.openpmd.hdf5"))
     beam.root_file = os.path.join(framework.subdirectory, "LINE.root")
     return beam, [w.message for w in caught]
@@ -122,12 +122,12 @@ def test_a_marker_at_the_entrance_gets_the_primary_beam(tmp_path):
     """BDSIM adds no sampler to a marker with nothing before it."""
     from laura.models.element import Marker
 
-    import simba.Modules.Beams as rbf
+    import simba.modules.beams as rbf
 
     m2 = Marker(name="M2", machine_area="LINE", hardware_class="Marker",
                 physical={"middle": {"x": 0.0, "y": 0.0, "z": 0.0}})
     _collimator_line(tmp_path, {}, element=m2, npart=50)
-    beam, seed = rbf.beam(), rbf.beam()
+    beam, seed = rbf.Beam(), rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, str(tmp_path / "run" / "M2.openpmd.hdf5"))
     rbf.openpmd.read_openpmd_beam_file(seed, str(tmp_path / "seed.openpmd.hdf5"))
     assert float(np.atleast_1d(beam.s)[0]) == pytest.approx(0.0)
@@ -142,13 +142,13 @@ def test_a_round_collimator_passes_the_core_of_the_beam(tmp_path):
     expected = 1 - np.exp(-0.5**2 / 2)
     spread = np.sqrt(expected * (1 - expected) / npart)
     assert abs(len(beam.x) / npart - expected) < 4 * spread
-    assert float(beam.Particles.total_charge) == pytest.approx(-1e-12 * len(beam.x) / npart)
+    assert float(beam.particles.total_charge) == pytest.approx(-1e-12 * len(beam.x) / npart)
     assert not any(isinstance(m, exceptions.MaterialWithoutPhysicsWarning) for m in caught)
 
 
 @needs_bdsim
 def test_the_secondaries_asked_for_come_out_as_their_own_species(tmp_path):
-    from simba.Modules.Beams import bdsim
+    from simba.modules.beams import bdsim
 
     npart = 200
     beam, _ = _collimator_line(
@@ -167,9 +167,9 @@ def test_the_secondaries_asked_for_come_out_as_their_own_species(tmp_path):
             continue
         group = beam.others[species]
         assert len(group.x) == count
-        np.testing.assert_allclose(group.Particles.nmacro, per_hit, rtol=1e-12)
-        assert float(group.Particles.total_charge) == pytest.approx(sign * constants.elementary_charge * per_hit * count)
-        assert np.all(group.Particles.energy.val < 100.1e6)
+        np.testing.assert_allclose(group.particles.nmacro, per_hit, rtol=1e-12)
+        assert float(group.particles.total_charge) == pytest.approx(sign * constants.elementary_charge * per_hit * count)
+        assert np.all(group.particles.energy.val < 100.1e6)
     assert "photon" in beam.others  # 10 cm of copper always showers
 
 
@@ -191,7 +191,7 @@ def test_a_laura_target_showers_as_the_same_target_written_by_hand(tmp_path):
 
     from laura.models.element import Target
 
-    from simba.Modules.Beams import bdsim
+    from simba.modules.beams import bdsim
 
     nevents = 300
     target = Target(name="TGT", machine_area="LINE", material="tungsten",
@@ -248,37 +248,37 @@ def _sampler(*hits):
 
 
 def test_the_reference_particle_is_found_by_its_event():
-    import simba.Modules.Beams as rbf
-    from simba.Modules.Beams import bdsim
+    import simba.modules.beams as rbf
+    from simba.modules.beams import bdsim
 
     # event 1 was lost, so the reference (event 2) is the second primary, not the third
     arrays = _sampler((0, 0, 11, 1.0), (2, 0, 11, 1.1), (3, 0, 11, 1.2), (2, 1, 22, 1.1))
-    beam = rbf.beam()
+    beam = rbf.Beam()
     with pytest.warns(UserWarning, match="1 of 4 particles were lost"):
         bdsim.interpret_bdsim_sampler(beam, arrays, charge=-4e-15, ref_index=2, ninjected=4,
                                       secondaries=["photon"])
     assert beam.reference_particle_index == 1
     assert beam.x.val[beam.reference_particle_index] == 1.0
     assert list(beam.particle_species) == ["electron", "electron", "electron", "photon"]
-    assert float(beam.Particles.total_charge) == pytest.approx(-3e-15)
+    assert float(beam.particles.total_charge) == pytest.approx(-3e-15)
 
 
 def test_s_is_the_machine_position_not_the_lines():
     """BDSIM's ``S`` starts at the line's entrance; ``sstart`` puts it back on the machine."""
-    import simba.Modules.Beams as rbf
-    from simba.Modules.Beams import bdsim
+    import simba.modules.beams as rbf
+    from simba.modules.beams import bdsim
 
-    beam = rbf.beam()
+    beam = rbf.Beam()
     bdsim.interpret_bdsim_sampler(beam, _sampler((0, 0, 11, 1.0), (1, 0, 11, 1.0)), sstart=80.296)
     assert float(beam.s) == pytest.approx(81.296)
 
 
 def test_a_lost_reference_and_unknown_secondaries_are_reported():
-    import simba.Modules.Beams as rbf
-    from simba.Modules.Beams import bdsim
+    import simba.modules.beams as rbf
+    from simba.modules.beams import bdsim
 
     arrays = _sampler((0, 0, 11, 1.0), (0, 1, 2112, 1.0), (0, 1, 22, 1.0))  # a neutron
-    beam = rbf.beam()
+    beam = rbf.Beam()
     with pytest.warns(UserWarning) as caught:
         bdsim.interpret_bdsim_sampler(beam, arrays, charge=-2e-15, ref_index=1, ninjected=2,
                                       secondaries="all")
@@ -290,9 +290,9 @@ def test_a_lost_reference_and_unknown_secondaries_are_reported():
 def test_unknown_secondaries_are_refused():
     line = SimpleNamespace(file_block={"tracking": {"secondaries": ["photons", "muon"]}})
     with pytest.raises(ValueError, match="muon"):
-        bdsimLattice.secondaries.fget(line)
+        BdsimLattice.secondaries.fget(line)
     line.file_block["tracking"]["secondaries"] = ["photons", "positron"]
-    assert bdsimLattice.secondaries.fget(line) == ("photon", "positron")
+    assert BdsimLattice.secondaries.fget(line) == ("photon", "positron")
 
 
 def test_samplers_name_elements_of_the_line():
@@ -300,15 +300,15 @@ def test_samplers_name_elements_of_the_line():
         objectname="LINE", elements={"TGT": None, "M3": None},
         file_block={"tracking": {"samplers": "TGT"}},
     )
-    assert bdsimLattice.samplers.fget(line) == ["TGT"]
+    assert BdsimLattice.samplers.fget(line) == ["TGT"]
     line.file_block["tracking"]["samplers"] = ["TGT", "NOPE"]
     with pytest.raises(ValueError, match="NOPE"):
-        bdsimLattice.samplers.fget(line)
+        BdsimLattice.samplers.fget(line)
 
 
 @needs_bdsim
 def test_a_sampler_on_the_target_records_the_shower_at_its_exit(tmp_path):
-    import simba.Modules.Beams as rbf
+    import simba.modules.beams as rbf
     from laura.models.element import Target
 
     target = Target(name="TGT", machine_area="LINE", material="tungsten",
@@ -317,7 +317,7 @@ def test_a_sampler_on_the_target_records_the_shower_at_its_exit(tmp_path):
         tmp_path, {"physics_list": "em", "secondaries": ["photon"], "samplers": ["TGT"]},
         npart=100, element=target,
     )
-    at_target = rbf.beam()
+    at_target = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(at_target, os.path.join(os.path.dirname(end.root_file), "TGT.openpmd.hdf5"))
     assert at_target.species == "electron" and "photon" in at_target.others
     # at the target's exit, half a metre upstream of M3
@@ -325,7 +325,7 @@ def test_a_sampler_on_the_target_records_the_shower_at_its_exit(tmp_path):
     assert float(end.s) == pytest.approx(1.0, abs=1e-6)
     # what BDSIM recorded on the target's own sampler (not the same as at M3: electrons
     # scattered by the target shower again in BDSIM's default beam pipe on the way)
-    from simba.Modules.Beams import bdsim
+    from simba.modules.beams import bdsim
 
     raw = bdsim.read_bdsim_sampler_arrays(end.root_file, samplers=["TGT"])["TGT"]
     secondary = raw["parentID"] != 0
@@ -353,18 +353,18 @@ def _crystal(length, bend, entrance_angle=0.0):
 
 def _pencil_seed(tmp_path, species, momentum, npart):
     """A pencil beam: 20 um and 0.1 urad rms, well inside a crystal and its critical angle."""
-    import simba.Modules.Beams as rbf
-    from simba.Codes.Generators import frameworkGenerator
+    import simba.modules.beams as rbf
+    from simba.codes.generators import FrameworkGenerator
 
     tmp_path.mkdir(parents=True, exist_ok=True)
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)}, filename="pencil.openpmd.hdf5",
         initial_momentum=momentum, sigma_x=2e-5, sigma_px=1e-7 * momentum,
         sigma_y=2e-5, sigma_py=1e-7 * momentum, sigma_z=1e-4, sigma_pz=1e-6 * momentum,
         charge=1e-12, number_of_particles=npart,
     ).write()
     path = tmp_path / "pencil.openpmd.hdf5"
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, str(path))
     beam.set_species(species)
     beam.write_openpmd_beam_file(str(path))
@@ -388,7 +388,7 @@ def test_a_laura_crystal_channels_reflects_or_scatters_with_its_entrance_angle(
     )
     assert end.species == "proton"
     # the charge survives channelling physics, whose own recorded weights are garbage
-    assert float(end.Particles.total_charge) == pytest.approx(1e-12 * len(end.x) / 300)
+    assert float(end.particles.total_charge) == pytest.approx(1e-12 * len(end.x) / 300)
     xp = end.xp.val * 1e6  # urad
     channelled = np.mean(np.abs(xp - 50) < 10)
     if effect == "channelling":  # measured by hand in BDSIM: 91-93%
@@ -407,7 +407,7 @@ def test_a_laura_crystal_channels_electrons_as_the_same_crystal_written_by_hand(
     crystal was Si(111)): simba with a LAURA Crystal against hand-written gmad."""
     import subprocess
 
-    from simba.Modules.Beams import bdsim
+    from simba.modules.beams import bdsim
 
     nevents = 1000
     end, _ = _collimator_line(
@@ -444,23 +444,23 @@ def test_a_laura_crystal_channels_electrons_as_the_same_crystal_written_by_hand(
 @needs_bdsim
 def test_a_variable_weight_beam_keeps_its_weights_through_bdsim(tmp_path):
     # one electron per macroparticle at x < 0, three at x > 0 (as FBPIC/Wake-T beams vary)
-    import simba.Modules.Beams as rbf
-    from simba.Codes.Generators import frameworkGenerator
-    from simba.Modules.Beams import bdsim
-    from simba.Modules.units import UnitValue
+    import simba.modules.beams as rbf
+    from simba.codes.generators import FrameworkGenerator
+    from simba.modules.beams import bdsim
+    from simba.modules.units import UnitValue
 
     npart, e = 400, constants.elementary_charge
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)}, filename="weighted.openpmd.hdf5",
         initial_momentum=100e6, sigma_x=1e-3, sigma_px=1e3, sigma_y=1e-3, sigma_py=1e3,
         sigma_z=1e-4, sigma_pz=1e4, charge=1e-12, number_of_particles=npart,
     ).write()
-    seed = rbf.beam()
+    seed = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(seed, str(tmp_path / "weighted.openpmd.hdf5"))
     nmacro = np.where(seed.x.val > 0, 3.0, 1.0)
-    seed.Particles.charge = UnitValue(-e * nmacro, units="C")
-    seed.Particles.nmacro = UnitValue(nmacro)
-    seed.Particles.total_charge = UnitValue(-e * nmacro.sum(), units="C")
+    seed.particles.charge = UnitValue(-e * nmacro, units="C")
+    seed.particles.nmacro = UnitValue(nmacro)
+    seed.particles.total_charge = UnitValue(-e * nmacro.sum(), units="C")
     seed.write_openpmd_beam_file(str(tmp_path / "weighted.openpmd.hdf5"))
 
     beam, _ = _collimator_line(tmp_path, {"physics_list": "em", "secondaries": ["photon"]},
@@ -471,15 +471,15 @@ def test_a_variable_weight_beam_keeps_its_weights_through_bdsim(tmp_path):
     np.testing.assert_allclose(raw["weight"], nmacro[event] / nmacro.mean(), rtol=1e-6)
     # and SIMBA turns that back into real particles per macroparticle
     primary = raw["parentID"] == 0
-    np.testing.assert_allclose(np.sort(beam.Particles.nmacro.val), np.sort(nmacro[event[primary]]), rtol=1e-6)
-    assert float(beam.Particles.total_charge) == pytest.approx(-e * nmacro[event[primary]].sum())
+    np.testing.assert_allclose(np.sort(beam.particles.nmacro.val), np.sort(nmacro[event[primary]]), rtol=1e-6)
+    assert float(beam.particles.total_charge) == pytest.approx(-e * nmacro[event[primary]].sum())
     photon = ~primary & (raw["partID"] == 22)
-    np.testing.assert_allclose(np.sort(beam.others["photon"].Particles.nmacro.val),
+    np.testing.assert_allclose(np.sort(beam.others["photon"].particles.nmacro.val),
                                np.sort(nmacro[event[photon]]), rtol=1e-6)
 
 
 def test_use_comes_before_the_samplers_whatever_the_pybdsim_version(tmp_path):
-    from simba.Codes.BDSIM.BDSIM import use_before_samplers
+    from simba.codes.bdsim.bdsim import use_before_samplers
 
     includes = "include L_components.gmad;\ninclude L_sequence.gmad;\ninclude L_beam.gmad;\n\n\n"
     main = tmp_path / "L.gmad"

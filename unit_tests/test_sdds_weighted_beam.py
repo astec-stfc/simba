@@ -4,9 +4,9 @@ resampled to equal weights, so codes that read it (elegant) see the same beam.""
 import numpy as np
 from ocelot.cpbd.beam import ParticleArray
 
-from simba.Modules import Beams as rbf
-from simba.Modules.Beams.ocelot import particle_array_to_beam
-from simba.Modules.units import UnitValue
+from simba.modules import beams as rbf
+from simba.modules.beams.ocelot import particle_array_to_beam
+from simba.modules.units import UnitValue
 
 
 def weighted_beam(n=4000):
@@ -16,7 +16,7 @@ def weighted_beam(n=4000):
     parray.rparticles[:] = 0.0
     parray.rparticles[5, : n // 2] = 0.01
     parray.rparticles[5, n // 2:] = -0.01
-    beam = rbf.beam()
+    beam = rbf.Beam()
     particle_array_to_beam(beam, parray)
     q = -np.where(np.arange(n) < n // 2, 3.0, 1.0) * 1e-15
     beam._beam.charge = UnitValue(q, units="C")
@@ -29,9 +29,9 @@ def test_a_weighted_beam_keeps_its_weighted_momentum_in_sdds(tmp_path):
     q = np.abs(np.asarray(beam._beam.charge, dtype=float))
     p = np.asarray(beam.cp, dtype=float)
     path = str(tmp_path / "beam.sdds")
-    rbf.sdds.write_SDDS_file(beam, path)
-    back = rbf.beam()
-    rbf.sdds.read_SDDS_beam_file(back, path)
+    rbf.sdds.write_sdds_file(beam, path)
+    back = rbf.Beam()
+    rbf.sdds.read_sdds_beam_file(back, path)
     assert len(back.x) == len(beam.x)
     weighted = np.average(p, weights=q)
     assert abs(np.mean(np.asarray(back.cp, dtype=float)) - weighted) < 0.05 * abs(weighted - p.mean())

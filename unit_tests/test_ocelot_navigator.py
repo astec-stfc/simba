@@ -1,4 +1,4 @@
-"""simba's Ocelot ``Navigator``; see :mod:`simba.Codes.Ocelot.navigator`.
+"""simba's Ocelot ``Navigator``; see :mod:`simba.codes.ocelot.navigator`.
 
 The oracle is Ocelot's own ``Navigator``: a pass through it and through
 :class:`PassNavigator` must step the same way and give the same particles, bit
@@ -20,7 +20,7 @@ from ocelot.cpbd.navi import Navigator  # noqa: E402
 from ocelot.cpbd.physics_proc import PhysProc  # noqa: E402
 from ocelot.cpbd.track import track  # noqa: E402
 
-from simba.Codes.Ocelot.navigator import PassNavigator, lattice_pass  # noqa: E402
+from simba.codes.ocelot.navigator import PassNavigator, lattice_pass  # noqa: E402
 
 
 class Recorder(PhysProc):
@@ -162,7 +162,7 @@ def test_a_reset_rebuilds_the_element_ends():
 
 def test_deferred_screen_beams_reach_the_callers_list():
     """The Navigator applies copies of its processes; ``pending`` must stay the caller's."""
-    from simba.Codes.Ocelot.savebeamopenpmd import PendingBeams, SaveBeamOpenPMD
+    from simba.codes.ocelot.savebeamopenpmd import PendingBeams, SaveBeamOpenPMD
 
     lat = lattice(cells=2)
     pending = PendingBeams()

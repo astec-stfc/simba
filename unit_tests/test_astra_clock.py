@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 
-from simba.Modules import Beams as rbf
+from simba.modules import beams as rbf
 
 T_REF = 33.84  # ns
 
@@ -35,7 +35,7 @@ def _assert_relative_clocks(out, t_ns, ref):
 
 def test_a_beam_read_from_astra_keeps_its_reference_clock(astra_file, tmp_path):
     """The final ASTRA beam goes to the next line in memory, with t relative and the clock in toffset."""
-    beam = rbf.beam()
+    beam = rbf.Beam()
     beam.read_astra_beam_file(str(astra_file))
     t_ns = 1e9 * np.asarray(beam._beam.t) + T_REF
     _assert_relative_clocks(_written(beam, tmp_path), t_ns, 0)
@@ -45,10 +45,10 @@ def test_a_beam_read_from_astra_keeps_its_reference_clock(astra_file, tmp_path):
 def test_a_beam_read_from_openpmd_is_not_doubled(astra_file, tmp_path, named_reference):
     """A line reading the previous line's openPMD end beam: absolute t, with the reference particle
     the file names (t in s), or none (the particle nearest the mean is taken)."""
-    beam = rbf.beam()
+    beam = rbf.Beam()
     beam.read_astra_beam_file(str(astra_file))
     beam.write_openpmd_beam_file(str(tmp_path / "end.openpmd.hdf5"), toffset=float(beam._beam.toffset.val))
-    beam = rbf.beam()
+    beam = rbf.Beam()
     beam.read_beam_file(str(tmp_path / "end.openpmd.hdf5"))
     assert beam.reference_particle is not None
     if not named_reference:
@@ -61,10 +61,10 @@ def test_a_beam_read_from_openpmd_is_not_doubled(astra_file, tmp_path, named_ref
 
 def test_a_given_reference_particle_goes_in_row_0(astra_file, tmp_path):
     """Bmad's openPMD beams name a reference particle, in openPMD units (t in s), anywhere in the bunch."""
-    beam = rbf.beam()
+    beam = rbf.Beam()
     beam.read_astra_beam_file(str(astra_file))
     beam.write_openpmd_beam_file(str(tmp_path / "end.openpmd.hdf5"), toffset=float(beam._beam.toffset.val))
-    beam = rbf.beam()
+    beam = rbf.Beam()
     beam.read_beam_file(str(tmp_path / "end.openpmd.hdf5"))
     beam.reference_particle_index = 3
     beam.reference_particle = [float(np.asarray(getattr(beam._beam, c))[3]) for c in ("x", "y", "z", "px", "py", "pz", "t")]

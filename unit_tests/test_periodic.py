@@ -3,7 +3,7 @@
 import pytest
 from laura.models._generated import LatticeGeometryEnum
 
-from simba.Framework_objects import frameworkLattice
+from simba.framework_objects import FrameworkLattice
 
 
 class FakeLine:
@@ -19,10 +19,10 @@ class FakeLine:
     def _machine_geometry(self):
         return self._geometry
 
-    periodic = frameworkLattice.periodic
-    closed_geometry = frameworkLattice.closed_geometry
-    check_periodic_supported = frameworkLattice.check_periodic_supported
-    codes_that_can = frameworkLattice.codes_that_can
+    periodic = FrameworkLattice.periodic
+    closed_geometry = FrameworkLattice.closed_geometry
+    check_periodic_supported = FrameworkLattice.check_periodic_supported
+    codes_that_can = FrameworkLattice.codes_that_can
 
 
 def test_no_setting_means_open():

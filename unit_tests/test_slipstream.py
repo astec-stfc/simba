@@ -6,17 +6,17 @@ import shutil
 import numpy as np
 import pytest
 
-import simba.Framework as fw
+import simba.framework as fw
 from helpers import fodo_machine, fodo_quads, read_beam, skip_missing
 from laura.models.element import Marker
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.generators import FrameworkGenerator
 
 
 @pytest.fixture(scope="module")
 def seed_beam(tmp_path_factory):
     """One bunch for every run: ``frameworkGenerator`` is unseeded."""
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3, sigma_z=1e-3, sigma_pz=1e3,
@@ -44,7 +44,7 @@ def track(tmp_path, seed_beam, **machine):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     framework.track()
     return framework

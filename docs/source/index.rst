@@ -75,8 +75,8 @@ We are also happy to help with installation and setting up your accelerator latt
    Framework_objects
    Framework_elements
    simba
-   simba.Codes
-   simba.Modules
+   simba.codes
+   simba.modules
    
 Indices and tables
 ==================

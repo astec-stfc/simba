@@ -6,10 +6,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import simba.Modules.Beams as rbf
-from simba.Codes.Generators import frameworkGenerator
-from simba.Modules.Beams import bdsim
-from simba.Modules.Beams.bdsim import select_turn
+import simba.modules.beams as rbf
+from simba.codes.generators import FrameworkGenerator
+from simba.modules.beams import bdsim
+from simba.modules.beams.bdsim import select_turn
 
 
 def _arrays(*hits):
@@ -43,15 +43,15 @@ def test_secondaries_are_dropped():
 
 def test_the_bunch_goes_to_bdsim_as_times(tmp_path):
     """Everything starts on the first element's face; a particle ahead arrives first."""
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)}, filename="seed.openpmd.hdf5",
         initial_momentum=100e6, sigma_x=1e-4, sigma_px=2e4, sigma_y=1e-4, sigma_py=2e4,
         sigma_z=1e-4, sigma_pz=2e4, charge=1e-15, number_of_particles=32,
     ).write()
-    seed = rbf.beam()
+    seed = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(seed, str(tmp_path / "seed.openpmd.hdf5"))
     bdsim.write_bdsim_beam_file(seed, str(tmp_path / "seed.bdsim"))
-    back = rbf.beam()
+    back = rbf.Beam()
     bdsim.read_bdsim_beam_file(back, str(tmp_path / "seed.bdsim"))
     z = seed.z.val - np.mean(seed.z.val)
     np.testing.assert_allclose(back.z.val, z, rtol=0, atol=1e-12)
@@ -65,10 +65,10 @@ def test_the_bunch_goes_to_bdsim_as_times(tmp_path):
 def test_circular_mode_for_turns_or_a_line_that_comes_round(turns, angle, circular):
     """A single pass round a ring needs the terminator too, or it never ends."""
     pytest.importorskip("pybdsim")
-    from simba.Codes.BDSIM.BDSIM import bdsimLattice
+    from simba.codes.bdsim.bdsim import BdsimLattice
 
     line = SimpleNamespace(turns=turns, net_bend_angle=angle)
-    assert bdsimLattice.circular.fget(line) is circular
+    assert BdsimLattice.circular.fget(line) is circular
 
 
 @pytest.mark.parametrize(
@@ -77,16 +77,16 @@ def test_circular_mode_for_turns_or_a_line_that_comes_round(turns, angle, circul
 )
 def test_the_integrator_set_comes_from_the_tracking_block(tracking, integrator_set):
     pytest.importorskip("pybdsim")
-    from simba.Codes.BDSIM.BDSIM import bdsimLattice
+    from simba.codes.bdsim.bdsim import BdsimLattice
 
     line = SimpleNamespace(file_block={"tracking": tracking})
-    assert bdsimLattice.integrator_set.fget(line) == integrator_set
+    assert BdsimLattice.integrator_set.fget(line) == integrator_set
 
 
 def test_an_unknown_integrator_set_is_refused():
     pytest.importorskip("pybdsim")
-    from simba.Codes.BDSIM.BDSIM import bdsimLattice
+    from simba.codes.bdsim.bdsim import BdsimLattice
 
     line = SimpleNamespace(file_block={"tracking": {"integrator_set": "rk4"}})
     with pytest.raises(ValueError, match="integrator_set"):
-        bdsimLattice.integrator_set.fget(line)
+        BdsimLattice.integrator_set.fget(line)

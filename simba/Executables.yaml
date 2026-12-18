@@ -60,7 +60,7 @@ posix:
 # The simcodes images are the `master` tag of github.com/astec-stfc/simcodes-docker, which moves.  SIMBA pulls only when
 # the image (or .sif) is missing, so existing installs keep the `master` they first pulled until it is deleted; pinning a
 # release tag instead means changing docker.image, apptainer.registry, apptainer.sif and default_sif_path in
-# Codes/Executables.py together.
+# codes/executables.py together.
 # ASTRA, CSRTrack and GPT are not in the images (their licences do not allow redistributing them): their commands mount
 # the user's own copies, from <simcodes>/ASTRA, <simcodes>/CSRTrack and <simcodes>/GPT, on the image's empty
 # /simba-codes/ASTRA, ... (`simba-codes fetch` downloads ASTRA and CSRTrack from DESY).  GPT gets its licence key from

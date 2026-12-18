@@ -22,9 +22,9 @@ def _through(tmp_path, aperture, npart=4000):
     from laura.exporters.yaml_exporter import export_machine
     from laura.models.element import Collimator, Marker
 
-    import simba.Framework as fw
-    import simba.Modules.Beams as rbf
-    from simba.Codes.Generators import frameworkGenerator
+    import simba.framework as fw
+    import simba.modules.beams as rbf
+    from simba.codes.generators import FrameworkGenerator
 
     def marker(name, z):
         return Marker(name=name, machine_area="LINE", hardware_class="Marker",
@@ -38,7 +38,7 @@ def _through(tmp_path, aperture, npart=4000):
                     layout={"default_layout": "l", "layouts": {"l": ["LINE"]}})
     export_machine(path=f"{tmp_path}/lattice", machine=machine, overwrite=True)
     # sigma 1 mm, divergence 1 urad: the beam hardly grows over the collimator
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)}, filename="seed.openpmd.hdf5",
         initial_momentum=100e6, sigma_x=1e-3, sigma_px=1e2, sigma_y=1e-3, sigma_py=1e2,
         sigma_z=1e-4, sigma_pz=1e4, charge=1e-12, number_of_particles=npart,
@@ -51,12 +51,12 @@ def _through(tmp_path, aperture, npart=4000):
     settings.layout, settings.section = machine.layout, section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path / "run"), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(tmp_path / "seed.openpmd.hdf5", os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         framework.track()
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, os.path.join(framework.subdirectory, "M3.openpmd.hdf5"))
     return beam
 
@@ -78,7 +78,7 @@ def test_a_collimator_passes_only_what_is_inside_it(tmp_path, aperture, expected
     beam = _through(tmp_path, aperture, npart)
     passed = len(beam.x) / npart
     assert abs(passed - expected) < 4 * np.sqrt(expected * (1 - expected) / npart), (passed, expected)
-    assert float(beam.Particles.total_charge) == pytest.approx(-1e-12 * passed)
+    assert float(beam.particles.total_charge) == pytest.approx(-1e-12 * passed)
     half_x = aperture.get("radius") or aperture["horizontal_size"]
     # 1 urad divergence over the 0.45 m from the collimator to M3 spreads x by ~0.5 um
     assert np.max(np.abs(beam.x.val)) <= half_x + 5e-6

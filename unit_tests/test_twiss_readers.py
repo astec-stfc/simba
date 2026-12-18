@@ -3,11 +3,11 @@ import numpy as np
 import pytest
 from scipy.integrate import cumulative_trapezoid
 
-from simba.Modules.Twiss import astra, cheetah, code_signatures, ocelot, opal, twiss
+from simba.modules.twiss import astra, cheetah, code_signatures, ocelot, opal, Twiss
 
 
 def test_every_signature_has_a_reader():
-    t = twiss()
+    t = Twiss()
     for code, _ in code_signatures:
         assert code in t.codes
     assert t._determine_code("x_emit.gdf") is t.codes["gpt"]
@@ -15,12 +15,12 @@ def test_every_signature_has_a_reader():
 
 
 def test_longitudinal_emittance_labels():
-    t = twiss()
+    t = Twiss()
     assert (t.ez.name, t.enz.name) == ("ez", "enz")
 
 
 def test_append_and_lookup_at_z():
-    t = twiss()
+    t = Twiss()
     t.append("z", [0.0, 1.0, 2.0])
     t.append("beta_x", [1.0, 2.0, 3.0])
     assert list(t.extract_values("beta_x", 0.0, 1.0)) == [1.0, 2.0]
@@ -31,7 +31,7 @@ def test_append_and_lookup_at_z():
 
 
 def test_lookup_at_element_takes_the_first_row():
-    t = twiss()
+    t = Twiss()
     t.append("z", [0.0, 1.0, 2.0, 3.0])
     t.append("element_name", ["D", "A", "B", "A"])
     assert t.get_parameter_at_element("z", "A") == 1.0
@@ -68,7 +68,7 @@ def test_cheetah_reader_with_several_files(tmp_path):
     files = [str(tmp_path / f"{n}_twiss.cheetah.hdf5") for n in ("a", "b")]
     _write_cheetah(files[0], 3, 10e6)
     _write_cheetah(files[1], 4, 10e6)
-    t = twiss()
+    t = Twiss()
     cheetah.read_cheetah_twiss_files(t, files)
     assert len(t.mux.val) == len(t.z.val) == 7
     assert t.mux.val[-1] == pytest.approx(1.0)  # beta = 1 m over 1 m
@@ -86,7 +86,7 @@ def test_ocelot_beam_twiss_is_zero_without_a_beam():
 @pytest.mark.parametrize("save", ["madx", "ocelot"])
 def test_the_twiss_writers_do_not_drop_what_they_cannot_store(save, tmp_path):
     """An entry h5py could not store was skipped without a word."""
-    from simba.Modules.Twiss.madx import save_madx_twiss_hdf
+    from simba.modules.twiss.madx import save_madx_twiss_hdf
     writer = save_madx_twiss_hdf if save == "madx" else ocelot.save_ocelot_twiss_hdf
     filename = str(tmp_path / "twiss.hdf5")
     writer(None, filename, {"s": np.arange(3.0), "element_name": np.array([b"A", b"B", b"C"])})
@@ -98,7 +98,7 @@ def test_the_twiss_writers_do_not_drop_what_they_cannot_store(save, tmp_path):
 
 def test_astra_reader_momentum_spread_and_alpha(tmp_path):
     """One row at 35 MeV with alpha = -0.7 in both planes and 160 keV rms energy spread."""
-    t = twiss()
+    t = Twiss()
     e_kin, rms_e, gamma = 35.0, 160.0, 1 + 35.0 / (t.E0_eV / 1e6)
     sx, enx = 0.5, 0.8  # mm, pi mm mrad
     ex = enx / gamma
@@ -121,7 +121,7 @@ def test_astra_reader_says_when_astra_wrote_nothing(tmp_path):
     for plane in "XYZ":
         (tmp_path / f"run.{plane}emit.001").touch()
     with pytest.raises(ValueError, match="ASTRA wrote no Xemit statistics for run"):
-        twiss().read_astra_twiss_files(str(tmp_path / "run.Zemit.001"))
+        Twiss().read_astra_twiss_files(str(tmp_path / "run.Zemit.001"))
 
 
 def test_astra_reader_uses_the_rest_mass_it_was_given(tmp_path):
@@ -132,7 +132,7 @@ def test_astra_reader_uses_the_rest_mass_it_was_given(tmp_path):
     for plane in "XY":
         np.savetxt(tmp_path / f"run.{plane}emit.001", [row])
     np.savetxt(tmp_path / "run.Zemit.001", [[1.0, 1.0, 0.665, 1.0, 1.0, 1.0, 0.0]])
-    t = twiss(rest_mass=constants.m_p)
+    t = Twiss(rest_mass=constants.m_p)
     t.read_astra_twiss_files(str(tmp_path / "run.Zemit.001"))
     assert t.cp.val[0] == pytest.approx(35.33e6, rel=1e-3)
-    assert twiss().E0_eV == pytest.approx(constants.m_e * constants.c**2 / constants.e)
+    assert Twiss().E0_eV == pytest.approx(constants.m_e * constants.c**2 / constants.e)

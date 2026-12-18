@@ -1,7 +1,7 @@
 Framework Elements
 ------------------
 
-.. automodule:: simba.Framework_elements
+.. automodule:: simba.framework_elements
     :members:
     :undoc-members:
     :show-inheritance:

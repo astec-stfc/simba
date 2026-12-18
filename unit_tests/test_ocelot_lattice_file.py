@@ -1,4 +1,4 @@
-"""Ocelot's lattice-file variable names; see :mod:`simba.Codes.Ocelot.latticefile`.
+"""Ocelot's lattice-file variable names; see :mod:`simba.codes.ocelot.latticefile`.
 
 The oracle is Ocelot's own ``LatticeIO._create_var_name``.
 """
@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("ocelot")
 
-from simba.Codes.Ocelot import latticefile  # noqa: E402
+from simba.codes.ocelot import latticefile  # noqa: E402
 
 
 def names(create, ids):

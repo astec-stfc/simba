@@ -12,8 +12,8 @@ from laura.translator.utils.fields import FieldMap  # noqa: E402
 from laura.translator.utils.fields.field_parameter import FieldParameter  # noqa: E402
 from laura.translator.utils.units import UnitValue  # noqa: E402
 
-import simba.Framework as fw  # noqa: E402
-from simba.Codes.Ocelot.Ocelot import ocelotLattice  # noqa: E402
+import simba.framework as fw  # noqa: E402
+from simba.codes.ocelot.ocelot import OcelotLattice  # noqa: E402
 
 
 def _wake_file(path, reference_length):
@@ -55,11 +55,11 @@ def _lattice(tmp_path, monkeypatch, reference_length, wake_enable=True):
     settings.section = {"sections": {"L": names}}
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path / "run"), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
-    lattice = framework.latticeObjects["L"]
-    monkeypatch.setattr(ocelotLattice, "reference_p0c", property(lambda self: 1e9))  # no beam
+    framework.load_settings(settings=settings)
+    lattice = framework.lattice_objects["L"]
+    monkeypatch.setattr(OcelotLattice, "reference_p0c", property(lambda self: 1e9))  # no beam
     lattice.tw_focusing = False
-    lattice.writeElements()
+    lattice.write_elements()
     return lattice
 
 
@@ -80,7 +80,7 @@ def test_a_zero_length_element_applies_its_wake_per_cell():
     LAURA's wake_weight takes the per-cell rule there too."""
     from types import SimpleNamespace
 
-    from simba.Framework_objects import wake_weight
+    from simba.framework_objects import wake_weight
 
     field = SimpleNamespace(reference_length=1.2)
     element = SimpleNamespace(physical=SimpleNamespace(length=0.0), cavity=SimpleNamespace(n_cells=3))

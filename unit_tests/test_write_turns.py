@@ -2,7 +2,7 @@
 
 import pytest
 
-from simba.Framework_objects import frameworkLattice
+from simba.framework_objects import FrameworkLattice
 
 
 class FakeLine:
@@ -12,9 +12,9 @@ class FakeLine:
         self.file_block = {"tracking": tracking or {}}
         self.objectname = "RING"
 
-    turns = frameworkLattice.turns
-    write_turns = frameworkLattice.write_turns
-    output_turns = frameworkLattice.output_turns
+    turns = FrameworkLattice.turns
+    write_turns = FrameworkLattice.write_turns
+    output_turns = FrameworkLattice.output_turns
 
 
 def test_the_default_is_off():

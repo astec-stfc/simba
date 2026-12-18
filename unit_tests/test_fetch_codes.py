@@ -1,7 +1,7 @@
 import hashlib
 import os
 import pytest
-from simba.Codes import fetch_codes as fc
+from simba.codes import fetch_codes as fc
 
 GOOD = b"known-good binary"
 FILES = {"ASTRA/Astra": ("https://desy.example/Astra", hashlib.sha256(GOOD).hexdigest())}
@@ -114,7 +114,7 @@ def test_rftrack_is_pip_installed_into_this_python(pip, monkeypatch):
 
 
 def test_cli_codes_picks_which_to_download(monkeypatch):
-    from simba.Codes.Executables import main
+    from simba.codes.executables import main
     calls = []
     monkeypatch.setattr(fc, "fetch_codes", lambda simcodes, rftrack, codes: calls.append(codes))
     main(["fetch", "--codes", "ASTRA"])

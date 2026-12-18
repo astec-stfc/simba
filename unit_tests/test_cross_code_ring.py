@@ -8,8 +8,8 @@ from functools import cache
 import numpy as np
 import pytest
 
-from simba.Codes.Bmad.Bmad import preload_bmad_gsl
-from simba.Modules.Matrices import (
+from simba.codes.bmad.bmad import preload_bmad_gsl
+from simba.modules.matrices import (
     fractional_tune,
     momentum_compaction,
     periodic_twiss,
@@ -147,7 +147,7 @@ def bmad_ring():
     pytest.importorskip("pytao")
     if not os.path.exists(BMAD_SO):
         pytest.skip("Bmad libtao not installed")
-    from simba.Codes.Bmad.Bmad import open_tao
+    from simba.codes.bmad.bmad import open_tao
 
     tao = open_tao(lattice_file=bmad_ring_file(), so_lib=BMAD_SO, noplot=True)
 
@@ -177,15 +177,15 @@ def bmad_ring():
 def impactx_ring():
     """``impactxLattice``'s own probe maps and chromaticity, on ImpactX dicts."""
     pytest.importorskip("impactx")
-    from simba.Codes.ImpactX.ImpactX import impactxLattice
+    from simba.codes.impactx.impactx import ImpactXLattice
 
     class FakeImpactX:
-        chromaticity = impactxLattice.chromaticity
-        _closed_orbit = impactxLattice._closed_orbit
-        _track_probes = impactxLattice._track_probes
-        _set_reference = impactxLattice._set_reference
-        _lattice = impactxLattice._lattice
-        _qm = impactxLattice._qm
+        chromaticity = ImpactXLattice.chromaticity
+        _closed_orbit = ImpactXLattice._closed_orbit
+        _track_probes = ImpactXLattice._track_probes
+        _set_reference = ImpactXLattice._set_reference
+        _lattice = ImpactXLattice._lattice
+        _qm = ImpactXLattice._qm
         fixed_reference = True
         reference_charge, rest_energy, reference_p0c = -1, MC2, PC
         reference_energy = math.hypot(PC, MC2)
@@ -352,8 +352,8 @@ def test_simbas_ocelot_chromaticity_matches_madx(bend, rel):
     """Differencing Ocelot's second-order one-turn map, not its analytic chromaticity()."""
     import types
 
-    from simba.Codes.Ocelot.bendmaps import transport_bend_maps
-    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+    from simba.codes.ocelot.bendmaps import transport_bend_maps
+    from simba.codes.ocelot.ocelot import OcelotLattice
 
     transport_bend_maps()  # as ocelotLattice.writeElements does
     _, summ = madx_ring(bend)
@@ -361,7 +361,7 @@ def test_simbas_ocelot_chromaticity_matches_madx(bend, rel):
     ring = types.SimpleNamespace(
         lat_obj=lattice, reference_p0c=PC, reference_energy=math.hypot(PC, MC2)
     )
-    xi_x, xi_y = ocelotLattice.chromaticity(ring)
+    xi_x, xi_y = OcelotLattice.chromaticity(ring)
     assert xi_x == pytest.approx(float(summ["dq1"][-1]), rel=rel)
     assert xi_y == pytest.approx(float(summ["dq2"][-1]), rel=rel)
 
@@ -372,7 +372,7 @@ def test_an_ocelot_cavity_is_at_least_a_drift_to_second_order():
     from ocelot.cpbd.magnetic_lattice import MagneticLattice
     from ocelot.cpbd.transformations.second_order import SecondTM
 
-    from simba.Codes.Ocelot.cavitymaps import turn_map_with_cavity_drifts
+    from simba.codes.ocelot.cavitymaps import turn_map_with_cavity_drifts
 
     def lattice(gap):
         return MagneticLattice(
@@ -387,16 +387,16 @@ def test_an_ocelot_cavity_is_at_least_a_drift_to_second_order():
 
 def test_ocelot_reports_the_tune_through_simba_not_just_through_ocelot():
     """`read_optics_summary` once raised NameError on `pi`, killing every Ocelot ring run."""
-    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+    from simba.codes.ocelot.ocelot import OcelotLattice
 
     _, tw = xsuite_ring()
     _, _, lattice = ocelot_ring()
 
     class FakeOcelot:
-        read_optics_summary = ocelotLattice.read_optics_summary
-        _ocelot_periodic = ocelotLattice._ocelot_periodic
-        read_one_turn_map = ocelotLattice.read_one_turn_map
-        _closed_orbit_and_map = ocelotLattice._closed_orbit_and_map
+        read_optics_summary = OcelotLattice.read_optics_summary
+        _ocelot_periodic = OcelotLattice._ocelot_periodic
+        read_one_turn_map = OcelotLattice.read_one_turn_map
+        _closed_orbit_and_map = OcelotLattice._closed_orbit_and_map
         objectname = "ring"
         lat_obj = lattice
         _periodic = None
@@ -410,14 +410,14 @@ def test_ocelot_reports_the_tune_through_simba_not_just_through_ocelot():
 
 def test_bmad_chromaticity_survives_a_live_cavity():
     """With RF on, Tao's 6D closed orbit pins ``pz``, so the finite difference read zero."""
-    from simba.Codes.Bmad.Bmad import bmadLattice, open_tao
+    from simba.codes.bmad.bmad import BmadLattice, open_tao
 
     expected = bmad_ring()  # no cavity
     path = bmad_ring_file(rf=True)
 
     class FakeBmad:
-        read_optics_summary = bmadLattice.read_optics_summary
-        _tao_tunes = bmadLattice._tao_tunes
+        read_optics_summary = BmadLattice.read_optics_summary
+        _tao_tunes = BmadLattice._tao_tunes
         objectname = "ring"
         lattice_file = path
         chromaticity_delta = 1e-4
@@ -448,12 +448,12 @@ def test_the_chromaticity_is_negative_and_substantial():
 
 def test_the_momentum_compaction_agrees_across_codes():
     """Longitudinal, so Ocelot's map needs the convention conversion."""
-    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+    from simba.codes.ocelot.ocelot import OcelotLattice
 
     beta0 = math.sqrt(1 - 1 / GAMMA0**2)
     ocelot_raw = ocelot_ring()[0].copy()
-    ratio = ocelotLattice.otm_longitudinal_sign * beta0 ** (
-        ocelotLattice.otm_longitudinal_scale
+    ratio = OcelotLattice.otm_longitudinal_sign * beta0 ** (
+        OcelotLattice.otm_longitudinal_scale
     )
     diagonal = np.array([1.0, 1.0, 1.0, 1.0, ratio, 1.0])
     ocelot_canonical = (diagonal[:, None] * ocelot_raw) / diagonal[None, :]

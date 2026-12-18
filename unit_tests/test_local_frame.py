@@ -6,7 +6,7 @@ from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Marker, Quadrupole
 
-import simba.Framework as fw
+import simba.framework as fw
 
 THETA, X0, Z0 = 0.3, 10.0, 100.0
 
@@ -42,15 +42,15 @@ def _lattice(tmp_path, code, **file_block):
     settings.section = {"sections": {"L": names}}
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
-    return framework.latticeObjects["L"]
+    framework.load_settings(settings=settings)
+    return framework.lattice_objects["L"]
 
 
 @pytest.mark.parametrize("code", ["gpt", "opal", "astra"])
 def test_rotated_line_is_written_on_axis(tmp_path, code):
     lattice = _lattice(tmp_path, code)
     assert lattice.in_local_frame
-    assert lattice.local_z(lattice.endObject.physical.end) == pytest.approx(3.0)
+    assert lattice.local_z(lattice.end_object.physical.end) == pytest.approx(3.0)
     world = lattice.section.elements.elements.values()
     for s, element, original in zip((0, 1.5, 3), lattice.deck_section.elements.elements.values(), world):
         assert element.physical.s == pytest.approx(original.physical.s)  # OPAL places by s
@@ -63,7 +63,7 @@ def test_rotated_line_is_written_on_axis(tmp_path, code):
 def test_local_frame_false_keeps_world_coordinates(tmp_path, code):
     lattice = _lattice(tmp_path, code, local_frame=False)
     assert not lattice.in_local_frame
-    end = lattice.endObject.physical.end
+    end = lattice.end_object.physical.end
     assert lattice.local_z(end) == pytest.approx(end.z)
 
 

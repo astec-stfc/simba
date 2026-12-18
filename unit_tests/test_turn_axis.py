@@ -5,14 +5,14 @@ import os
 import h5py
 import numpy as np
 import pytest
-import simba.Modules.Beams as rbf
-import simba.Modules.Twiss as rtf
+import simba.modules.beams as rbf
+import simba.modules.twiss as rtf
 from helpers import read_beam
-from simba.Codes.Generators import frameworkGenerator
-from simba.Framework import Framework
-from simba.Framework_objects import frameworkLattice
-from simba.Modules.Twiss.hdf5 import twiss_file_version
-from simba.Modules.units import UnitValue
+from simba.codes.generators import FrameworkGenerator
+from simba.framework import Framework
+from simba.framework_objects import FrameworkLattice
+from simba.modules.twiss.hdf5 import twiss_file_version
+from simba.modules.units import UnitValue
 
 
 class FakeLine:
@@ -29,15 +29,15 @@ class FakeLine:
             {"master_subdir": str(directory)} if directory is not None else {}
         )
 
-    turns = frameworkLattice.turns
-    write_turns = frameworkLattice.write_turns
-    bundles_turns = frameworkLattice.bundles_turns
-    output_turns = frameworkLattice.output_turns
-    output_basename = frameworkLattice.output_basename
-    output_beam_file = frameworkLattice.output_beam_file
-    writes_output = frameworkLattice.writes_output
-    write_beam_file = frameworkLattice.write_beam_file
-    beam_turn = frameworkLattice.beam_turn
+    turns = FrameworkLattice.turns
+    write_turns = FrameworkLattice.write_turns
+    bundles_turns = FrameworkLattice.bundles_turns
+    output_turns = FrameworkLattice.output_turns
+    output_basename = FrameworkLattice.output_basename
+    output_beam_file = FrameworkLattice.output_beam_file
+    writes_output = FrameworkLattice.writes_output
+    write_beam_file = FrameworkLattice.write_beam_file
+    beam_turn = FrameworkLattice.beam_turn
 
 
 def test_a_single_turn_line_writes_turn_one():
@@ -70,7 +70,7 @@ def test_the_default_multi_turn_pair_is_unsuffixed_and_resolves_to_the_last():
 
 @pytest.fixture
 def generated_beam(tmp_path):
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)},
         filename="seed.openpmd.hdf5",
         initial_momentum=5e6,
@@ -98,7 +98,7 @@ def species_group(h5file):
 
 
 def test_a_fresh_beam_has_no_turn():
-    assert rbf.beam().turn is None
+    assert rbf.Beam().turn is None
 
 
 @pytest.mark.parametrize("turn", [1, 4, 1000])
@@ -139,7 +139,7 @@ def write_turns(line, beam, turns, name="M3"):
 
 
 def read_turn(path, turn=None):
-    out = rbf.beam()
+    out = rbf.Beam()
     out.read_beam_file(str(path), turn=turn)
     return out
 
@@ -214,36 +214,36 @@ def test_the_beam_summary_links_a_multi_turn_file(tmp_path, generated_beam):
     line = FakeLine(turns=4, write_turns=True, directory=tmp_path)
     write_turns(line, generated_beam, [1, 2, 3, 4])
     summary = tmp_path / "Beam_Summary.hdf5"
-    rbf.save_HDF5_summary_file(str(tmp_path), str(summary))
+    rbf.save_hdf5_summary_file(str(tmp_path), str(summary))
     with h5py.File(summary, "r") as f:
         assert "M3.openpmd" in f
 
 
 def saved_twiss(tmp_path, **columns):
     """A twiss with ``columns`` (and z, s to match) saved to disk, and its path."""
-    t = rtf.twiss()
+    t = rtf.Twiss()
     rows = len(next(iter(columns.values())))
     t.z.val = t.s.val = np.arange(rows, dtype=float)
     for name, values in columns.items():
         getattr(t, name).val = np.array(values)
     path = os.path.join(str(tmp_path), "Twiss_Summary.hdf5")
-    t.save_HDF5_twiss_file(path)
+    t.save_hdf5_twiss_file(path)
     return path
 
 
 def read_twiss(path):
-    out = rtf.twiss()
-    out.read_HDF5_twiss_file(path)
+    out = rtf.Twiss()
+    out.read_hdf5_twiss_file(path)
     return out
 
 
 def test_the_turn_column_is_an_integer_column():
     """`0` is the column's "nobody said"."""
-    assert rtf.twiss().properties["turn"].dtype == "i"
+    assert rtf.Twiss().properties["turn"].dtype == "i"
 
 
 def test_a_twiss_object_nobody_stamped_has_an_empty_turn_column():
-    assert len(rtf.twiss().turn.val) == 0
+    assert len(rtf.Twiss().turn.val) == 0
 
 
 def test_rows_from_different_lines_keep_their_own_turn_on_disk(tmp_path):
@@ -276,7 +276,7 @@ class FakeFramework:
     """A framework stub holding only the line-name to turn-count mapping."""
 
     def __init__(self, turns_by_line):
-        self.latticeObjects = {
+        self.lattice_objects = {
             name: FakeLine(turns=turns) for name, turns in turns_by_line.items()
         }
 
@@ -284,7 +284,7 @@ class FakeFramework:
 
 
 def stamped(turns_by_line, lattice_names):
-    t = rtf.twiss()
+    t = rtf.Twiss()
     t.lattice_name.val = np.array(lattice_names, dtype=str)
     FakeFramework(turns_by_line).stamp_twiss_turns(t)
     return list(np.array(t.turn.val))
@@ -309,7 +309,7 @@ def test_an_unrecognised_line_is_left_unstamped():
 
 
 def test_an_empty_twiss_object_is_not_an_error():
-    t = rtf.twiss()
+    t = rtf.Twiss()
     FakeFramework({"RING": 4}).stamp_twiss_turns(t)
     assert len(t.turn.val) == 0
 
@@ -317,8 +317,8 @@ def test_an_empty_twiss_object_is_not_an_error():
 def test_the_generator_in_lattice_objects_is_skipped():
     """`latticeObjects` holds the generator too, and it has no `turns`."""
     fw = FakeFramework({"RING": 12})
-    fw.latticeObjects["generator"] = frameworkGenerator.__new__(frameworkGenerator)
-    t = rtf.twiss()
+    fw.lattice_objects["generator"] = FrameworkGenerator.__new__(FrameworkGenerator)
+    t = rtf.Twiss()
     t.lattice_name.val = np.array(["RING"], dtype=str)
     fw.stamp_twiss_turns(t)
     assert list(t.turn.val) == [12]

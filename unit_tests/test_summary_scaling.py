@@ -2,7 +2,7 @@
 
 import h5py
 
-from simba.Modules.Beams import save_HDF5_summary_file
+from simba.modules.beams import save_hdf5_summary_file
 
 TURNS = 8
 SCREENS = ("SCREEN-01", "SCREEN-02")
@@ -17,7 +17,7 @@ def beam_file(directory, name):
 
 
 def summary_entries(directory):
-    save_HDF5_summary_file(str(directory), str(directory / "Beam_Summary.hdf5"))
+    save_hdf5_summary_file(str(directory), str(directory / "Beam_Summary.hdf5"))
     with h5py.File(directory / "Beam_Summary.hdf5", "r") as handle:
         return list(handle.keys())
 
@@ -66,6 +66,6 @@ def test_naming_the_screens_skips_the_scan(tmp_path):
         beam_file(tmp_path, screen)
     beam_file(tmp_path, "UNWANTED")
     out = tmp_path / "Beam_Summary.hdf5"
-    save_HDF5_summary_file(str(tmp_path), str(out), screens=list(SCREENS))
+    save_hdf5_summary_file(str(tmp_path), str(out), screens=list(SCREENS))
     with h5py.File(out, "r") as handle:
         assert sorted(handle.keys()) == [f"{s}.openpmd" for s in sorted(SCREENS)]

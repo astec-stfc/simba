@@ -12,7 +12,7 @@ from laura.translator.utils.fields import FieldMap
 from laura.translator.utils.fields.field_parameter import FieldParameter
 from laura.translator.utils.units import UnitValue
 
-from simba.Codes.ImpactX.ImpactX import has_short_range_wakes, impactxLattice, simulation
+from simba.codes.impactx.impactx import has_short_range_wakes, ImpactXLattice, simulation
 
 S = np.linspace(0.0, 0.01, 2001)
 W0, DECAY = 1e13, 3e-3
@@ -37,9 +37,9 @@ def test_energy_loss_is_the_convolution_of_the_bunch_with_n_cells_of_the_table()
         ],
         wake_tables=lambda code: {"C": (field, CELLS)},
     )
-    wakes = impactxLattice._wakes(line)
+    wakes = ImpactXLattice._wakes(line)
     assert list(wakes) == ["C_out"]
-    dicts = [impactxLattice._with_wake(d, wakes[d["name"]]) if d["name"] in wakes else d for d in line.dicts]
+    dicts = [ImpactXLattice._with_wake(d, wakes[d["name"]]) if d["name"] in wakes else d for d in line.dicts]
 
     sim = simulation()
     sim.short_range_wakefields = True

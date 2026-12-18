@@ -307,7 +307,7 @@ class ProgramNoAttributeWarning(SettingWarning):
 
 
 class UnknownRFModeWarning(SettingWarning):
-    """An ``rf:`` that is none of :data:`~simba.Modules.EnergyRamp.RF_MODES`."""
+    """An ``rf:`` that is none of :data:`~simba.modules.energy_ramp.RF_MODES`."""
 
     def __init__(self, line: str, mode: str, modes):
         super().__init__(

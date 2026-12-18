@@ -22,10 +22,10 @@ from laura.translator.utils.fields import FieldMap
 from laura.translator.utils.fields.field_parameter import FieldParameter
 from laura.translator.utils.units import UnitValue
 
-import simba.Framework as fw
-from simba.Codes.Generators import frameworkGenerator
-from simba.Modules.Beams import impactx as rbf_impactx
-from simba.Modules.Twiss import twiss
+import simba.framework as fw
+from simba.codes.generators import FrameworkGenerator
+from simba.modules.beams import impactx as rbf_impactx
+from simba.modules.twiss import Twiss
 
 CAVITY_LENGTH = 1.5 * 299792458.0 / 1.3e9
 
@@ -50,7 +50,7 @@ needs_hwang_lee_edges = pytest.mark.skipif(
 def seed_beam(tmp_path_factory):
     """One bunch for every run: ``frameworkGenerator`` is unseeded."""
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3, sigma_z=1e-3, sigma_pz=1e3,
@@ -94,7 +94,7 @@ def run(tmp_path, seed_beam, code="impactx", charge="False", cavity=False, track
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -142,7 +142,7 @@ def test_impactx_and_xsuite_agree_particle_by_particle(tmp_path, seed_beam):
 def test_space_charge_grows_a_round_bunch_as_the_envelope_equation_says(tmp_path):
     """1 mm, cold, 100 pC at 5 MeV/c over 2 m becomes 1.496 mm (see
     test_xsuite_space_charge); ImpactX's grid gives 1.467, Xsuite 1.439."""
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-3, sigma_px=1, sigma_y=1e-3, sigma_py=1, sigma_z=1e-3, sigma_pz=1,
@@ -168,8 +168,8 @@ def test_its_twiss_file_is_read_with_the_beam_optics(tmp_path, seed_beam):
     skip_missing("xsuite")
     framework, _ = run(tmp_path / "impactx", seed_beam)
     run(tmp_path / "xsuite", seed_beam, code="xsuite")
-    impactx = twiss.initialise_directory(framework.subdirectory)
-    xsuite = twiss.initialise_directory(str(tmp_path / "xsuite"))
+    impactx = Twiss.initialise_directory(framework.subdirectory)
+    xsuite = Twiss.initialise_directory(str(tmp_path / "xsuite"))
     assert impactx.element_name.val[-1] == "M3"
     for key in ("beta_x", "beta_y", "alpha_x", "alpha_y", "enx", "sigma_x"):
         assert getattr(impactx, key).val[-1] == pytest.approx(getattr(xsuite, key).val[-1], rel=0.02)
@@ -233,8 +233,8 @@ def test_a_voltage_program_sets_a_sliced_cavity_whole():
     """LAURA slices a cavity into ShortRFs of its name, each a share of ``V``: a program put its whole V on each.
     Its phase is every slice's."""
     from types import SimpleNamespace
-    from simba.Codes.ImpactX.ImpactX import impactxLattice
-    from simba.Modules.DeviceProgram import DeviceProgram
+    from simba.codes.impactx.impactx import ImpactXLattice
+    from simba.modules.device_program import DeviceProgram
 
     dicts = [{"type": "ShortRF", "name": "CAV", "V": v, "phase": 0.0} for v in (1.0, 2.0, 1.0)]
     dicts.append({"type": "Drift", "name": "CAV_out", "ds": 0.1})
@@ -243,7 +243,7 @@ def test_a_voltage_program_sets_a_sliced_cavity_whole():
         DeviceProgram(element="CAV", turns=[2], values=[30.0], parameter="phase"),
     ])
     for turn, expected in ((1, [1.0, 2.0, 1.0]), (2, [2.0, 4.0, 2.0]), (3, [3.0, 6.0, 3.0])):
-        impactxLattice.apply_programs(lattice, turn)
+        ImpactXLattice.apply_programs(lattice, turn)
         assert [d["V"] for d in dicts[:3]] == pytest.approx(expected)
     assert [d["phase"] for d in dicts[:3]] == [30.0] * 3
 
@@ -312,7 +312,7 @@ def test_a_rings_optics_are_xsuites(tmp_path, seed_beam):
 @needs_hwang_lee_edges
 def test_quantum_radiation_takes_a_bends_energy_loss(tmp_path):
     """5 GeV through 1 m bent 0.1 rad loses ``C_gamma E^4 theta / (2 pi rho)``, 88 keV, on average."""
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)},
         filename="M1.openpmd.hdf5", initial_momentum=5e9,
         sigma_x=1e-5, sigma_px=1e3, sigma_y=1e-5, sigma_py=1e3, sigma_z=1e-4, sigma_pz=1e3,
@@ -338,7 +338,7 @@ def test_quantum_radiation_takes_a_bends_energy_loss(tmp_path):
 THREADS_PUT_BACK = """
 import ctypes, ctypes.util, os
 import numpy as np
-from simba.Codes.ImpactX.ImpactX import simulation
+from simba.codes.impactx.impactx import simulation
 
 gomp = ctypes.CDLL(ctypes.util.find_library("gomp"))
 gomp.omp_set_num_threads(2)  # another library, before ImpactX starts

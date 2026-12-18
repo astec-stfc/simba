@@ -7,13 +7,13 @@ import warnings
 import numpy as np
 import pytest
 
-import simba.Framework as fw
-import simba.Modules.Beams as rbf
+import simba.framework as fw
+import simba.modules.beams as rbf
 from helpers import fodo_machine, read_beam, skip_missing, use_local_bmad
-from simba.Codes.Generators import frameworkGenerator
-from simba.Framework_objects import frameworkLattice
-from simba.Modules.DeviceProgram import DeviceProgram
-from simba.Modules.EnergyRamp import (
+from simba.codes.generators import FrameworkGenerator
+from simba.framework_objects import FrameworkLattice
+from simba.modules.device_program import DeviceProgram
+from simba.modules.energy_ramp import (
     SPEED_OF_LIGHT,
     EnergyRamp,
     RampClock,
@@ -187,24 +187,24 @@ class FakeLine:
         self.global_parameters = {"beam": beam}
         self.elements = {} if voltage is None else {"CAV": FakeCavity(voltage, frequency)}
 
-    turns = frameworkLattice.turns
-    nsuperperiods = frameworkLattice.nsuperperiods
-    passes_per_turn = frameworkLattice.passes_per_turn
-    ramp = frameworkLattice.ramp
-    ramped = frameworkLattice.ramped
-    ramp_p0c = frameworkLattice.ramp_p0c
-    rest_energy = frameworkLattice.rest_energy
+    turns = FrameworkLattice.turns
+    nsuperperiods = FrameworkLattice.nsuperperiods
+    passes_per_turn = FrameworkLattice.passes_per_turn
+    ramp = FrameworkLattice.ramp
+    ramped = FrameworkLattice.ramped
+    ramp_p0c = FrameworkLattice.ramp_p0c
+    rest_energy = FrameworkLattice.rest_energy
     _input_reference = None
-    _input_mean = frameworkLattice._input_mean
-    reference_p0c = frameworkLattice.reference_p0c
-    accelerating_cavities = frameworkLattice.accelerating_cavities
-    cavity_voltage = staticmethod(frameworkLattice.cavity_voltage)
-    rf_voltage = frameworkLattice.rf_voltage
-    check_ramp = frameworkLattice.check_ramp
-    codes_that_can = frameworkLattice.codes_that_can
-    check_ramp_beam = frameworkLattice.check_ramp_beam
-    rf_mode = frameworkLattice.rf_mode
-    live_cavities = frameworkLattice.live_cavities
+    _input_mean = FrameworkLattice._input_mean
+    reference_p0c = FrameworkLattice.reference_p0c
+    accelerating_cavities = FrameworkLattice.accelerating_cavities
+    cavity_voltage = staticmethod(FrameworkLattice.cavity_voltage)
+    rf_voltage = FrameworkLattice.rf_voltage
+    check_ramp = FrameworkLattice.check_ramp
+    codes_that_can = FrameworkLattice.codes_that_can
+    check_ramp_beam = FrameworkLattice.check_ramp_beam
+    rf_mode = FrameworkLattice.rf_mode
+    live_cavities = FrameworkLattice.live_cavities
 
 
 RAMP = {"turns": [1, 10], "momentum": [5e6, 5.1e6]}
@@ -316,7 +316,7 @@ def _beam(subdir, name, turn=None):
 def seed_beam(tmp_path_factory):
     """Generated once: ``frameworkGenerator`` is unseeded."""
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -351,7 +351,7 @@ def _track(tmp_path, code, tracking, seed_beam):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     if code == "bmad":
         use_local_bmad(framework)

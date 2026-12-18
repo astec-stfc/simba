@@ -5,15 +5,15 @@ import numpy as np
 import pytest
 
 from laura.translator.converters.codes.opal import OpalOption
-from simba.Codes.OPAL.OPAL import (
+from simba.codes.opal.opal import (
     BRHO_BETAGAMMA_1,
     _rms_emittance,
     canonical_emittances,
     dispersions,
-    opalLattice,
+    OpalLattice,
     update_globals,
 )
-from simba.Modules.constants import m_e, speed_of_light, elementary_charge
+from simba.modules.constants import m_e, speed_of_light, elementary_charge
 
 
 def test_global_settings_override_defaults():
@@ -54,7 +54,7 @@ def test_screens_read_their_monitor_file_first(tmp_path, monitor, spositions, de
     if monitor:
         _write_opal_h5(tmp_path / "SCR_opal.h5", [] if monitor == "empty" else [9.0])
     lattice = SimpleNamespace(global_parameters={"master_subdir": str(tmp_path)}, start_time=0.0)
-    beam = opalLattice.read_element_beam(
+    beam = OpalLattice.read_element_beam(
         lattice, "SCR", str(tmp_path / "line.h5"), spositions, default_step
     )
     if expected_t is None:
@@ -64,7 +64,7 @@ def test_screens_read_their_monitor_file_first(tmp_path, monitor, spositions, de
 
 
 def _settings(**globals_):
-    return opalLattice.option_settings(SimpleNamespace(globalSettings=globals_))
+    return OpalLattice.option_settings(SimpleNamespace(global_settings=globals_))
 
 
 def test_no_phase_space_dump_by_default():

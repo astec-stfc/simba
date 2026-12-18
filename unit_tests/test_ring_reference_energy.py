@@ -13,13 +13,13 @@ import warnings
 import numpy as np
 import pytest
 
-import simba.Framework as fw
+import simba.framework as fw
 from helpers import read_beam, skip_missing
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Marker, Quadrupole, RFCavity
 from simba import exceptions
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.generators import FrameworkGenerator
 
 ELECTRON = 0.51099895e6
 OFFSET = 5e-3
@@ -78,7 +78,7 @@ def _machine(tmp_path, closed=True, reference_energy=None, scale=1.0, cavity=Non
 def seed_beam(tmp_path_factory):
     """Generated once: ``frameworkGenerator`` is unseeded."""
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -124,17 +124,17 @@ def _framework(tmp_path, seed_beam, code="xsuite", tracking=None, **machine):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     return framework
 
 
 def _loaded(tmp_path, seed_beam, **kw):
     """The lattice with its input beam read, and the warnings that raised."""
-    lattice = _framework(tmp_path, seed_beam, **kw).latticeObjects["FODO"]
+    lattice = _framework(tmp_path, seed_beam, **kw).lattice_objects["FODO"]
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        lattice.preProcess()
+        lattice.pre_process()
     return lattice, [w.message for w in caught]
 
 
@@ -148,7 +148,7 @@ def test_a_ring_takes_its_reference_from_the_section(tmp_path, seed_beam):
 def test_the_beam_is_tracked_at_its_offset(tmp_path, seed_beam):
     """Xsuite's particles carry the offset as delta against the design."""
     design = _mean_cp(seed_beam) / (1 + OFFSET)
-    from simba.Codes.Xsuite.Xsuite import _to_cpu
+    from simba.codes.xsuite.xsuite import _to_cpu
 
     lattice, _ = _loaded(tmp_path, seed_beam, reference_energy=_energy(design))
     pin = _to_cpu(lattice.pin)  # on the GPU when cupy is installed
@@ -178,7 +178,7 @@ def test_a_ramp_owns_the_reference(tmp_path, seed_beam):
         tracking={"turns": 10, "ramp": {"turns": [1, 10], "momentum": [5e6, 5.1e6]}},
         reference_energy=_energy(4e6),
     )
-    assert framework.latticeObjects["FODO"].design_p0c is None
+    assert framework.lattice_objects["FODO"].design_p0c is None
 
 
 def test_a_beam_far_from_the_design_warns(tmp_path, seed_beam):

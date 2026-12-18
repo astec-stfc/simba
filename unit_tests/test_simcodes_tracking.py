@@ -3,14 +3,14 @@ import os
 import warnings
 import numpy as np
 import pytest
-import simba.Framework as fw
+import simba.framework as fw
 from laura.translator.converters.codes import cheetah as laura_cheetah
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.generators import FrameworkGenerator
 from laura.models.element import Marker, Plasma, Wiggler
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from helpers import skip_missing, BMAD_SO
-from simba.Codes.Executables import Executables, is_found
+from simba.codes.executables import Executables, is_found
 
 needs_container = pytest.mark.needs_container
 local_only = pytest.mark.local_only
@@ -91,9 +91,9 @@ def _run_lattice(tmp_path, code, container_runtime, middle_elements, sigma_pz=1e
         verbose=False,
         container_runtime=container_runtime,
     )
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
 
-    gen = frameworkGenerator(
+    gen = FrameworkGenerator(
         global_parameters={"master_subdir": framework.subdirectory},
         filename="M1.openpmd.hdf5",
         initial_momentum=5e6,
@@ -144,7 +144,7 @@ def test_cheetah_auto_switches_to_second_order_for_a_large_energy_spread(tmp_pat
         )
     switched = [w for w in caught if "set cheetah_tracking_method" in str(w.message)]
     assert len(switched) == (expected == "second_order")
-    segment = framework.latticeObjects["FODO"].segment
+    segment = framework.lattice_objects["FODO"].segment
     import cheetah
     methods = {
         type(e).__name__: e.tracking_method for e in segment.flattened().elements
@@ -167,28 +167,28 @@ def test_output_timestamps(tmp_path, code, container_runtime, fodo_elements):
     at 1 ns here)."""
     from scipy.constants import c
     from pmd_beamphysics import ParticleGroup
-    import simba.Modules.Beams as rbf
-    from simba.Modules.Beams import load_file
-    from simba.Modules.Beams.openpmd import read_particle_group
-    from simba.Modules.units import UnitValue
+    import simba.modules.beams as rbf
+    from simba.modules.beams import load_file
+    from simba.modules.beams.openpmd import read_particle_group
+    from simba.modules.units import UnitValue
 
     def later(framework):
         path = os.path.join(framework.subdirectory, "M1.openpmd.hdf5")
-        beam = rbf.beam()
+        beam = rbf.Beam()
         read_particle_group(beam, ParticleGroup(h5=path))
-        beam.Particles.t = UnitValue(np.array(beam.Particles.t.val) + 1e-9, "s")
+        beam.particles.t = UnitValue(np.array(beam.particles.t.val) + 1e-9, "s")
         beam.write_openpmd_beam_file(path)
 
     framework = _run_lattice(tmp_path, code, container_runtime, fodo_elements, before_track=later)
     output_file = os.path.join(framework.subdirectory, "M3.openpmd.hdf5")
     if code == "opal":  # postProcess on its own, as after a remote run, started OPAL's clock at 0 again
         framework["FODO"].start_time = 0.0
-        framework["FODO"].postProcess()
+        framework["FODO"].post_process()
     beam_in = load_file(os.path.join(os.path.dirname(output_file), "M1.openpmd.hdf5"))
     beam = load_file(output_file)
     flight = np.mean(beam.t.val) - np.mean(beam_in.t.val)
     # SIMBA read ASTRA's t as when each particle reaches the reference particle, not the screen: ~0.3 ps here
-    assert flight == pytest.approx(4.25 / (np.mean(beam_in.Bz.val) * c), abs=1e-13)
+    assert flight == pytest.approx(4.25 / (np.mean(beam_in.bz.val) * c), abs=1e-13)
     assert np.mean(beam.z.val) == pytest.approx(4.25, abs=1e-3)
     assert np.mean(beam.energy.val) == pytest.approx(np.mean(beam_in.energy.val), rel=1e-6)
 
@@ -198,9 +198,9 @@ def test_bmad_times_the_bunch_not_its_reference_particle(tmp_path, fodo_elements
     whose reference was off its centroid lost the difference: 0.25 ps a segment in the LCLS linac."""
     from scipy.constants import c
     from pmd_beamphysics import ParticleGroup
-    import simba.Modules.Beams as rbf
-    from simba.Modules.Beams import load_file
-    from simba.Modules.Beams.openpmd import read_particle_group
+    import simba.modules.beams as rbf
+    from simba.modules.beams import load_file
+    from simba.modules.beams.openpmd import read_particle_group
     skip_missing("bmad")
     # the library the other tests start Tao from: pytao can start only one per process
     libtao = BMAD_SO
@@ -209,7 +209,7 @@ def test_bmad_times_the_bunch_not_its_reference_particle(tmp_path, fodo_elements
 
     def lead(framework):  # the reference is the particle at the front, mm ahead of the centroid
         path = os.path.join(framework.subdirectory, "M1.openpmd.hdf5")
-        group, beam = ParticleGroup(h5=path), rbf.beam()
+        group, beam = ParticleGroup(h5=path), rbf.Beam()
         read_particle_group(beam, group, reference_particle_index=int(np.argmax(group.z)))
         beam.write_openpmd_beam_file(path)
         framework["FODO"].libtao = libtao
@@ -218,13 +218,13 @@ def test_bmad_times_the_bunch_not_its_reference_particle(tmp_path, fodo_elements
     beam_in, beam = (load_file(os.path.join(framework.subdirectory, f"{n}.openpmd.hdf5")) for n in ("M1", "M3"))
     assert beam_in.reference_particle_index is not None
     flight = np.mean(beam.t.val) - np.mean(beam_in.t.val)
-    assert flight == pytest.approx(4.25 / (np.mean(beam_in.Bz.val) * c), abs=1e-13)
+    assert flight == pytest.approx(4.25 / (np.mean(beam_in.bz.val) * c), abs=1e-13)
 
 
 def test_reference_time_through_acceleration():
     """5 to 50 MeV, linearly in s, against the integral of ds/(beta c)."""
     from scipy.constants import c
-    from simba.FrameworkHelperFunctions import reference_time
+    from simba.framework_helper_functions import reference_time
     mass, length = 0.511e6, 2.0
     energy = np.linspace(5e6, 50e6, 100001)
     p = np.sqrt(energy**2 - mass**2)
@@ -256,7 +256,7 @@ def test_output_timestamps_across_a_cavity(tmp_path, code):
     """1 m of drift, then 0.5 m of cavity taking 5 to 30 MeV/c, linearly in s: int E/p ds = L dp/dE. MAD-X
     crossed it at the entrance's speed, 7 ps late here; its sliced model 66 fs and its thin one 3 ps."""
     from scipy.constants import c
-    from simba.Modules.Beams import load_file
+    from simba.modules.beams import load_file
     framework = _cavity_line(tmp_path, code)
     start, after = (load_file(os.path.join(framework.subdirectory, f"{n}.openpmd.hdf5")) for n in ("M1", "M2"))
     e0, e1, p0, p1 = (np.mean(b.val) for b in (start.energy, after.energy, start.cpz, after.cpz))
@@ -271,7 +271,7 @@ def test_output_timestamps_after_a_cavity(tmp_path, code):
     whatever the code's cavity model. The reference's time was the energy gain spread
     over the whole run from its start, 2.4 ps/m wrong here at 5 to 30 MeV/c."""
     from scipy.constants import c
-    from simba.Modules.Beams import load_file
+    from simba.modules.beams import load_file
     framework = _cavity_line(tmp_path, code)
     after, end = (load_file(os.path.join(framework.subdirectory, f"{n}.openpmd.hdf5")) for n in ("M2", "M3"))
     assert np.mean(end.cp.val) > 25e6  # it did accelerate
@@ -329,7 +329,7 @@ def _chicane_line(tmp_path, code, container_runtime=None, files=None, before_tra
 def _chicane_flights(framework):
     """Each bunch's flight M1 to M2 and M2 to M3, and what 4 m and then 1.5 m take at its speed."""
     from scipy.constants import c
-    from simba.Modules.Beams import load_file
+    from simba.modules.beams import load_file
     start, after, end = (load_file(os.path.join(framework.subdirectory, f"{n}.openpmd.hdf5")) for n in ("M1", "M2", "M3"))
     inv_beta = np.mean(start.energy.val / start.cp.val)
     return (
@@ -375,7 +375,7 @@ def test_output_timestamps_through_a_chicane(tmp_path, code, container_runtime):
 @needs_container
 def test_timestamps_carry_from_elegant_through_a_chicane_into_astra(tmp_path):
     """ELEGANT tracks the chicane and ASTRA the drift after it, from where ELEGANT left the bunch."""
-    from simba.Modules.Beams import load_file
+    from simba.modules.beams import load_file
     framework = _chicane_line(
         tmp_path, None, "docker", files={"CHICANE": ("elegant", "M1", "M2"), "DRIFT": ("astra", "M2", "M3")}
     )

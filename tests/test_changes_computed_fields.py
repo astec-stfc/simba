@@ -10,8 +10,8 @@ import tempfile
 
 from laura.models.element import Dipole
 
-from simba.Framework import Framework
-from simba.FrameworkHelperFunctions import compare_multiple_models
+from simba.framework import Framework
+from simba.framework_helper_functions import compare_multiple_models
 
 
 def dipole(angle):
@@ -29,12 +29,12 @@ def test_compare_skips_computed_fields():
 
 def test_apply_skips_saved_computed_fields():
     f = Framework(directory=tempfile.mkdtemp(), generator_defaults=None, master_lattice=None, simcodes=None)
-    f.elementObjects["BX11"] = dipole(0.1)
+    f.element_objects["BX11"] = dipole(0.1)
     f.apply_changes({"BX11": {"magnetic": {
         "angle": {"new": 0.2, "old": 0.1},
         "rho": {"new": 1.0, "old": 2.0},
     }}})
-    assert f.elementObjects["BX11"].magnetic.angle == 0.2
+    assert f.element_objects["BX11"].magnetic.angle == 0.2
 
 
 if __name__ == "__main__":

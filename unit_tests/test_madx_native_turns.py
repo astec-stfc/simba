@@ -6,12 +6,12 @@ import shutil
 import numpy as np
 import pytest
 
-import simba.Framework as fw
-import simba.Modules.Beams as rbf
+import simba.framework as fw
+import simba.modules.beams as rbf
 from helpers import fodo_machine, fodo_quads, read_beam
 from laura.models.element import RFCavity
-from simba.Codes.Generators import frameworkGenerator
-from simba.Codes.MADX.MADX import madxLattice
+from simba.codes.generators import FrameworkGenerator
+from simba.codes.madx.madx import MadxLattice
 
 pytest.importorskip("cpymad")
 
@@ -24,7 +24,7 @@ def seed_beam(tmp_path_factory):
     the first version of this file compared the generator's spread (8e-4)
     rather than the two paths."""
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -58,7 +58,7 @@ def _build(tmp_path, tracking, seed_beam, cavity=False, closed=False, middle=Non
     framework = fw.Framework(
         machine=machine, directory=str(tmp_path), clean=True, verbose=False,
     )
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(
         seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5")
     )
@@ -73,8 +73,8 @@ def _run(tmp_path, tracking, seed_beam, **kw):
 
 def _lattice(tmp_path, tracking, seed_beam, **kw):
     """The MAD-X lattice object, its ``segments`` filled by ``writeElements``."""
-    lattice = _build(tmp_path, tracking, seed_beam, **kw).latticeObjects["FODO"]
-    lattice.writeElements()
+    lattice = _build(tmp_path, tracking, seed_beam, **kw).lattice_objects["FODO"]
+    lattice.write_elements()
     return lattice
 
 
@@ -83,7 +83,7 @@ def _run_watching_run_track(tmp_path, tracking, seed_beam, **kw):
     which no output file shows."""
     framework = _build(tmp_path, tracking, seed_beam, **kw)
     calls = []
-    original = madxLattice.run_track
+    original = MadxLattice.run_track
 
     def spy(self, madx, coords, observe, numbers=None, turns=1, ffile=1):
         calls.append({"turns": turns, "ffile": ffile})
@@ -91,11 +91,11 @@ def _run_watching_run_track(tmp_path, tracking, seed_beam, **kw):
 
     # on the class, not the instance: `track()` does not necessarily run the
     # lattice object `latticeObjects` is holding at this point
-    madxLattice.run_track = spy
+    MadxLattice.run_track = spy
     try:
         framework.track()
     finally:
-        madxLattice.run_track = original
+        MadxLattice.run_track = original
     return calls
 
 
@@ -314,7 +314,7 @@ def test_superperiods_agree_between_the_two_paths(tmp_path, seed_beam):
 
 
 def _generated_beam():
-    return frameworkGenerator(
+    return FrameworkGenerator(
         initial_momentum=5e6, sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
         sigma_z=1e-3, sigma_pz=1e3, charge=100e-12,
     ).generate()
@@ -326,7 +326,7 @@ def test_the_model_twiss_starts_from_the_beams_twiss():
     beam = _generated_beam()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        init = madxLattice.initial_twiss_conditions(SimpleNamespace(objectname="L"), beam)
+        init = MadxLattice.initial_twiss_conditions(SimpleNamespace(objectname="L"), beam)
     assert init["betx"] == pytest.approx(float(beam.twiss.beta_x_corrected))
 
 
@@ -335,13 +335,13 @@ def test_the_model_twiss_says_when_the_beam_gives_none(beam_kind):
     """It fell back to beta = 1 m without a word, and a beam with no spread in
     x gave NaN, which went into MAD-X's model Twiss."""
     from types import SimpleNamespace
-    from simba.Modules.units import UnitValue
+    from simba.modules.units import UnitValue
     if beam_kind == "no beam":
-        beam = rbf.beam()
+        beam = rbf.Beam()
     else:
         beam = _generated_beam()
-        beam.Particles.x = UnitValue(np.zeros(len(beam.x)), "m")
-        beam.Particles.px = UnitValue(np.zeros(len(beam.x)), "kg*m/s")
+        beam.particles.x = UnitValue(np.zeros(len(beam.x)), "m")
+        beam.particles.px = UnitValue(np.zeros(len(beam.x)), "kg*m/s")
     with pytest.warns(UserWarning, match="beta = 1 m"):
-        init = madxLattice.initial_twiss_conditions(SimpleNamespace(objectname="L"), beam)
+        init = MadxLattice.initial_twiss_conditions(SimpleNamespace(objectname="L"), beam)
     assert (init["betx"], init["alfx"], init["bety"], init["alfy"]) == (1.0, 0.0, 1.0, 0.0)

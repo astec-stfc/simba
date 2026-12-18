@@ -3,8 +3,8 @@
 import types
 
 import pytest
-from simba.Codes.Elegant.Elegant import elegantLattice
-from simba.Framework_objects import frameworkLattice
+from simba.codes.elegant.elegant import ElegantLattice
+from simba.framework_objects import FrameworkLattice
 
 
 class FakeScreen:
@@ -18,9 +18,9 @@ def convert(tmp_path, screen):
     lattice = types.SimpleNamespace(
         global_parameters={"master_subdir": str(tmp_path)},
         turns=1,
-        elementObjects={},
+        element_objects={},
     )
-    elegantLattice.sdds_to_hdf5(lattice, screen)
+    ElegantLattice.sdds_to_hdf5(lattice, screen)
 
 
 def test_a_missing_bpm_file_is_not_worth_a_warning(tmp_path, recwarn):
@@ -47,6 +47,6 @@ def test_astra_and_opal_write_beams_where_the_other_codes_do(end_beams_only):
         start="START", end="END", end_name="END", screens_and_markers_and_bpms=elements,
         elements={e.name: e for e in elements}, global_parameters={"end_beams_only": end_beams_only},
     )
-    line.writes_output = lambda name: frameworkLattice.writes_output(line, name)
-    names = [e.name for e in frameworkLattice.output_elements.fget(line)]
+    line.writes_output = lambda name: FrameworkLattice.writes_output(line, name)
+    names = [e.name for e in FrameworkLattice.output_elements.fget(line)]
     assert names == ([] if end_beams_only else ["SCR", "MARK"])

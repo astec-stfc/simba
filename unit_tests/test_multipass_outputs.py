@@ -8,9 +8,9 @@ import pytest
 
 from laura.models.element import Dipole
 from ocelot import ParticleArray
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Ocelot.radiation import DipoleRadiation
-from simba.Framework_objects import frameworkLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.ocelot.radiation import DipoleRadiation
+from simba.framework_objects import FrameworkLattice
 from test_path_arc_lengths import ERL, machine
 
 
@@ -19,23 +19,23 @@ class Line:
 
     def __init__(self, machine, start="INJ_Q", end="LIN_Q#2"):
         self.machine = machine
-        self.elementObjects = dict(machine.elements)
+        self.element_objects = dict(machine.elements)
         self.elements = {"LIN_Q.2": machine.lattices["ERL"].element_on_pass("LIN_Q#2")}
         self.start, self.end = start, end
 
-    output_s = frameworkLattice.output_s
-    _named_element = frameworkLattice._named_element
-    start_name = frameworkLattice.start_name
-    end_name = frameworkLattice.end_name
-    startObject = frameworkLattice.startObject
-    endObject = frameworkLattice.endObject
+    output_s = FrameworkLattice.output_s
+    _named_element = FrameworkLattice._named_element
+    start_name = FrameworkLattice.start_name
+    end_name = FrameworkLattice.end_name
+    start_object = FrameworkLattice.start_object
+    end_object = FrameworkLattice.end_object
 
 
 def test_a_line_ending_on_one_pass_names_it_as_the_line_does():
     line = Line(machine(ERL))
     assert (line.start_name, line.end_name) == ("INJ_Q", "LIN_Q.2")
-    assert line.endObject is line.elements["LIN_Q.2"]
-    assert line.startObject is line.elementObjects["INJ_Q"]
+    assert line.end_object is line.elements["LIN_Q.2"]
+    assert line.start_object is line.element_objects["INJ_Q"]
 
 
 def test_a_later_pass_is_placed_at_its_arc_length_along_the_path():
@@ -47,7 +47,7 @@ def test_a_later_pass_is_placed_at_its_arc_length_along_the_path():
 
 def test_an_element_entered_once_keeps_its_own_s():
     line = Line(machine(ERL))
-    assert line.output_s("DMP_Q") == line.elementObjects["DMP_Q"].physical.s
+    assert line.output_s("DMP_Q") == line.element_objects["DMP_Q"].physical.s
 
 
 class Bends:
@@ -59,10 +59,10 @@ class Bends:
         bend = Dipole(name="B", hardware_class="Magnet", machine_area="A",
                       magnetic={"length": 0.5, "angle": 0.25}, physical={"length": 0.5})
         self.names = ["B", "M"]
-        self.elementObjects = {"B": bend}
+        self.element_objects = {"B": bend}
         self.lat_obj = SimpleNamespace(sequence=[SimpleNamespace(angle=0.25, l=0.5), object()])
 
-    physproc_radiation = ocelotLattice.physproc_radiation
+    physproc_radiation = OcelotLattice.physproc_radiation
 
 
 def test_each_dipole_radiates_at_its_own_radius():

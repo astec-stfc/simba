@@ -6,7 +6,7 @@ from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Dipole, Marker
 
-import simba.Framework as fw
+import simba.framework as fw
 
 
 @pytest.fixture
@@ -35,20 +35,20 @@ def bent_gpt_line(tmp_path):
     settings.section = {"sections": {"L": names}}
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
-    lattice = framework.latticeObjects["L"]
-    lattice.global_parameters["beam"] = types.SimpleNamespace(x=[0.0] * 10, Brho=0.5)
+    framework.load_settings(settings=settings)
+    lattice = framework.lattice_objects["L"]
+    lattice.global_parameters["beam"] = types.SimpleNamespace(x=[0.0] * 10, brho=0.5)
     return lattice
 
 
 def test_csr_is_written_for_a_tracked_beam(bent_gpt_line):
     bent_gpt_line.particle_definition = "M1"
-    bent_gpt_line.writeElements()
+    bent_gpt_line.write_elements()
     assert "csr1d" in bent_gpt_line.headers
 
 
 def test_csr_is_left_out_from_the_cathode(bent_gpt_line):
     bent_gpt_line.particle_definition = "laser"
     with pytest.warns(UserWarning, match="cathode"):
-        bent_gpt_line.writeElements()
+        bent_gpt_line.write_elements()
     assert "csr1d" not in bent_gpt_line.headers

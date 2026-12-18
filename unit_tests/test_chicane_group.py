@@ -7,7 +7,7 @@ import pytest
 
 from laura.models.element import Dipole, Marker
 from laura.utils.rotation_matrix import euler_angles_to_rotation_matrix
-from simba.Framework_objects import chicane
+from simba.framework_objects import Chicane
 
 LZ = 0.2
 DIPOLE_Z = (0.1, 1.3, 3.3, 4.5)
@@ -35,8 +35,8 @@ def _build(theta0, tilt=0.0):
         p.global_rotation.theta = theta0
         x, _, zz = rotation @ np.array([0.0, 0.0, z])
         p.middle = {"x": x, "y": 0.0, "z": zz}
-    framework = types.SimpleNamespace(elementObjects=elements, groupObjects={})
-    group = chicane("bc", framework, "chicane", list(NAMES[:4]))
+    framework = types.SimpleNamespace(element_objects=elements, group_objects={})
+    group = Chicane("bc", framework, "chicane", list(NAMES[:4]))
     return group, elements, rotation
 
 
@@ -118,7 +118,7 @@ def test_set_angle_to_the_angle_a_bent_lattice_has_changes_nothing():
     group.set_angle(0.13)
     before = _layout(elements)
     # a fresh group sees the lattice already bent, as when it is loaded
-    fresh = chicane("bc", types.SimpleNamespace(elementObjects=elements, groupObjects={}),
+    fresh = Chicane("bc", types.SimpleNamespace(element_objects=elements, group_objects={}),
                     "chicane", list(NAMES[:4]))
     fresh.set_angle(0.13)
     for name, (pos, theta, length) in _layout(elements).items():
@@ -156,7 +156,7 @@ def test_a_loaded_vertical_chicane_is_left_where_it_is():
         r.theta, r.phi, g.theta, g.phi = r.theta + g.theta, r.phi + g.phi, 0.0, 0.0
     before = {n: (np.asarray(e.physical.middle.array), np.asarray(e.physical.rotation_matrix))
               for n, e in elements.items()}
-    fresh = chicane("bc", types.SimpleNamespace(elementObjects=elements, groupObjects={}),
+    fresh = Chicane("bc", types.SimpleNamespace(element_objects=elements, group_objects={}),
                     "chicane", list(NAMES[:4]))
     fresh.set_angle(0.1355)
     for name, e in elements.items():

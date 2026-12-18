@@ -52,7 +52,7 @@ classifiers = [
 ]
 
 [project.scripts]
-simba-codes = "simba.Codes.Executables:main"
+simba-codes = "simba.codes.executables:main"
 
 [project.optional-dependencies]
 
@@ -85,6 +85,11 @@ test = [
     "pytest-cov",
 ]
 
+lint = [
+    "ruff>=0.6",
+    "libcst>=1.4",
+]
+
 docs = [
     "sphinx>=8",
     "sphinx-rtd-theme",
@@ -102,6 +107,51 @@ local_scheme = "no-local-version" # removes +untagged suffix
 markers = [
     "needs_container: requires docker and the simcodes image (see docs/source/SimCodes.rst)",
     "local_only: needs a code CI cannot get (ASTRA, CSRTrack: not redistributable, and DESY's download pages may be down); skipped on CI, run locally",
+]
+
+[tool.ruff]
+target-version = "py310"
+extend-exclude = [
+    "build",
+]
+
+[tool.ruff.lint]
+select = ["N"]  # pep8-naming only
+
+[tool.ruff.lint.per-file-ignores]
+"simba/_compat.py" = ["N801", "N802", "N803", "N806", "N807", "N815", "N816"]
+"simba/**/_compat*.py" = ["N801", "N802", "N803", "N806", "N807", "N815", "N816"]
+"tools/pep8_rename.py" = ["N802"]  # libcst's visit_<Node>/leave_<Node> hooks
+"unit_tests/test_naming_compat.py" = ["N802"]  # old camelCase names, on purpose
+
+[tool.ruff.lint.pep8-naming]
+classmethod-decorators = [
+    "classmethod",
+    "pydantic.field_validator",
+    "pydantic.model_validator",
+    "field_validator",
+    "model_validator",
+]
+extend-ignore-names = [
+    "emass_eV",               # electron rest mass, in eV
+    "emass_MeV",               # electron rest mass, in MeV
+    "emass_GeV",               # electron rest mass, in GeV
+    "particle_rest_energy_eV", # rest energy, in eV
+    "E0_eV",                   # reference energy, in eV
+    "sigma_cp_eV",             # momentum spread, in eV
+    "h_J_s",                   # Planck constant, in J s
+    "h_eV_s",                  # Planck constant, in eV s
+    "mass_eV",                 # rest mass, in eV
+    "mass_GeV",                # rest mass, in GeV
+    "pmass_GeV",               # proton rest mass, in GeV
+    "[A-Z]",                   # single-letter symbols: R/T maps, E energy, P momentum, ...
+    "[A-Z][0-9]*",             # indexed symbols: R11, T566, S66, E0, I0
+    "[A-Z][a-z]",              # subscripted symbols: Ei, Ef, Pi, Pf, Rb, Tb
+    "[EP]_*",                  # E_i, E_f, P_i, P_f_total
+    "L_inv",                   # inverse of the Cholesky factor L
+    "QT",                      # transpose of Q
+    "rest_energy_eV",          # rest energy, in eV
+    "dE",                      # energy change
 ]
 
 

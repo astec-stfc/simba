@@ -10,18 +10,18 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import simba.Framework as fw
-import simba.Framework_lattices as lattices
-import simba.Modules.Beams as rbf
-import simba.Modules.Twiss as rtf
+import simba.framework as fw
+import simba.framework_lattices as lattices
+import simba.modules.beams as rbf
+import simba.modules.twiss as rtf
 from helpers import BMAD_SO, needs_elegant, skip_missing, use_local_bmad
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Marker, Quadrupole
-from simba.Codes.Generators import frameworkGenerator
-from simba.Framework_objects import OUTPUT_TURN_SEPARATOR as SEPARATOR
-from simba.Framework_objects import frameworkLattice
-from simba.Modules import constants
+from simba.codes.generators import FrameworkGenerator
+from simba.framework_objects import OUTPUT_TURN_SEPARATOR as SEPARATOR
+from simba.framework_objects import FrameworkLattice
+from simba.modules import constants
 
 TURNS = 4
 RING_CODES = ["elegant", "xsuite", "madx", "ocelot", "impactx"]
@@ -85,7 +85,7 @@ def seed_beam(tmp_path_factory):
     directory = tmp_path_factory.mktemp("seed")
     state = np.random.get_state()
     np.random.seed(3)
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -103,7 +103,7 @@ def seed_beam(tmp_path_factory):
 
 
 def _read(path):
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, path)
     return beam
 
@@ -127,7 +127,7 @@ def _framework(tmp_path, code, tracking, seed_beam, inputs=None):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     if code == "bmad":
         use_local_bmad(framework)
@@ -144,7 +144,7 @@ def _track(tmp_path, code, tracking, seed_beam):
 
 def _turn(subdir, element, turn):
     """``element``'s beam on ``turn``, from its one multi-turn file."""
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(
         beam, os.path.join(subdir, f"{element}.openpmd.hdf5"), turn=turn
     )
@@ -263,8 +263,8 @@ def test_xsuite_writes_its_twiss_and_the_turn_it_is_from(tracking, runs):
     df = pd.read_csv(os.path.join(subdir, "FODO_twiss.csv"))
     for column in ("momentum", "sigma_x", "sigma_y", "emit_xn", "mean_x"):
         assert column in df.columns, sorted(df.columns)
-    t = rtf.twiss()
-    t.read_HDF5_twiss_file(os.path.join(subdir, "Twiss_Summary.hdf5"))
+    t = rtf.Twiss()
+    t.read_hdf5_twiss_file(os.path.join(subdir, "Twiss_Summary.hdf5"))
     assert set(np.array(t.turn.val).tolist()) == {tracking.get("turns", TURNS)}
 
 
@@ -350,10 +350,10 @@ def test_madx_and_impactx_program_a_quadrupole_as_xsuite_does(tmp_path, seed_bea
 ])
 def test_the_input_beam_is_named_once_for_every_code(block, name):
     line = SimpleNamespace(file_block=block, start="M1")
-    assert frameworkLattice.input_particle_definition.fget(line) == name
+    assert FrameworkLattice.input_particle_definition.fget(line) == name
 
 
-class _Read(Exception):
+class _ReadError(Exception):
     pass
 
 
@@ -371,14 +371,14 @@ def test_every_code_reads_the_input_beam_it_is_given(
 ):
     """CSRTrack, elegant and Genesis read the start's file whatever was stated."""
     def read(self, prefix, definition, *args, **kwargs):
-        raise _Read(definition)
+        raise _ReadError(definition)
 
-    monkeypatch.setattr(frameworkLattice, "load_input_beam", read)
+    monkeypatch.setattr(FrameworkLattice, "load_input_beam", read)
     line = _framework(tmp_path, code, {}, seed_beam, inputs=block)["FODO"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with pytest.raises(_Read) as read_from:
-            line.preProcess()
+        with pytest.raises(_ReadError) as read_from:
+            line.pre_process()
     assert str(read_from.value) == name
 
 
@@ -400,9 +400,9 @@ def test_an_electron_only_code_refuses_anything_else(
         warnings.simplefilter("ignore")
         if refused:
             with pytest.raises(ValueError, match="tracks only electrons"):
-                line.preProcess()
+                line.pre_process()
         else:
-            line.preProcess()
+            line.pre_process()
             assert line.reference_charge == 1
 
 
@@ -431,13 +431,13 @@ CAN = {
 LATTICES = {
     cls.model_fields["code"].default: cls
     for cls in vars(lattices).values()
-    if isinstance(cls, type) and issubclass(cls, frameworkLattice)
+    if isinstance(cls, type) and issubclass(cls, FrameworkLattice)
 }
 
 
 @pytest.mark.parametrize("code", sorted(LATTICES) + ["base"])
 def test_what_each_code_can_do(code):
-    cls = LATTICES.get(code, frameworkLattice)
+    cls = LATTICES.get(code, FrameworkLattice)
     assert {flag for flag in FLAGS if getattr(cls, f"supports_{flag}")} == CAN.get(code, set())
 
 
@@ -445,7 +445,7 @@ def test_what_each_code_can_do(code):
 def test_the_codes_that_can_are_read_off_the_codes(flag):
     """The warnings named them by hand, and had fallen behind."""
     can = sorted(code for code, flags in CAN.items() if flag in flags)
-    sentence = frameworkLattice.codes_that_can(f"supports_{flag}")
+    sentence = FrameworkLattice.codes_that_can(f"supports_{flag}")
     assert can, flag
     for code in can:
         assert code in sentence, (flag, code)
@@ -471,11 +471,11 @@ def test_every_code_writes_the_input_charge(code, element, runs, seed_beam):
 def test_xsuite_macroparticles_carry_the_bunchs_charge(seed_beam, tmp_path):
     pytest.importorskip("xtrack")
     seed = _read(seed_beam)
-    particles = rbf.beam.write_xsuite_beam_file(seed, write=False)
+    particles = rbf.Beam.write_xsuite_beam_file(seed, write=False)
     charge = abs(float(seed.total_charge.val))
     real = np.sum(np.asarray(particles.weight)) * constants.elementary_charge
     assert real == pytest.approx(charge, rel=1e-12)
-    back = rbf.beam()
+    back = rbf.Beam()
     rbf.xsuite.read_xsuite_beam_file(back, particles)
     assert float(back.total_charge.val) == pytest.approx(-charge, rel=1e-12)
 
@@ -499,7 +499,7 @@ def _xsuite_with_losses(lost):
 def test_xsuite_drops_its_lost_particles():
     """They were read back as part of the beam, charge and all."""
     pytest.importorskip("xtrack")
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.xsuite.read_xsuite_beam_file(beam, _xsuite_with_losses([1]))
     np.testing.assert_array_equal(beam.x.val, [0.0, 2e-4, 3e-4])
     assert float(beam.total_charge.val) == pytest.approx(
@@ -516,7 +516,7 @@ def test_xsuite_reads_a_monitor_with_zero_filled_lost_rows():
         if np.ndim(value) == 1 and len(value) == 4:
             payload[key] = np.asarray(value).copy()
             payload[key][3] = 0
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.xsuite.read_xsuite_beam_file(beam, payload)
     np.testing.assert_array_equal(beam.x.val, [0.0, 1e-4, 2e-4])
 
@@ -526,7 +526,7 @@ def test_xsuite_finds_the_reference_by_its_id(lost, index, found):
     """Lost particles move to the end, so it is found by ``particle_id``; a
     lost reference is no reference."""
     pytest.importorskip("xtrack")
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.xsuite.read_xsuite_beam_file(beam, _xsuite_with_losses(lost), ref_index=index)
     assert beam.reference_particle_index == found
 
@@ -534,7 +534,7 @@ def test_xsuite_finds_the_reference_by_its_id(lost, index, found):
 def test_xsuite_without_a_reference_has_one_z_per_particle():
     """``t[None]`` made z a (1, N) array."""
     pytest.importorskip("xtrack")
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.xsuite.read_xsuite_beam_file(beam, _xsuite_with_losses([]))
     assert np.shape(beam.z.val) == (4,)
 
@@ -557,7 +557,7 @@ def test_the_start_is_never_written(name, turns, writes):
     line = SimpleNamespace(
         start="M1", end="M3", end_name="M3", turns=turns, global_parameters={}, elements={}
     )
-    assert frameworkLattice.writes_output(line, name) is writes
+    assert FrameworkLattice.writes_output(line, name) is writes
 
 
 @pytest.mark.parametrize("end_beams_only", [False, True])
@@ -581,20 +581,20 @@ def test_bpms_and_end_beams_only(name, end, writes, end_beams_only):
         start="M1", end=end, end_name=end, elements=elements,
         global_parameters={"end_beams_only": end_beams_only},
     )
-    assert frameworkLattice.writes_output(line, name) is writes[end_beams_only]
+    assert FrameworkLattice.writes_output(line, name) is writes[end_beams_only]
 
 
 def test_end_beams_only_set_later_writes_less_but_keeps_ocelots_steps(tmp_path, seed_beam, monkeypatch):
     """Every beam writer is a kick, and a kick ends a step, so a screen not written keeps a kick
     that does nothing; the setting also reaches lines loaded before it was set."""
-    from simba.Codes.Ocelot.Ocelot import ocelotLattice
+    from simba.codes.ocelot.ocelot import OcelotLattice
 
     framework = _framework(tmp_path, "ocelot", {}, seed_beam)
-    lattice = framework.latticeObjects["FODO"]
-    monkeypatch.setattr(ocelotLattice, "reference_p0c", property(lambda self: 1e9))  # no beam read
+    lattice = framework.lattice_objects["FODO"]
+    monkeypatch.setattr(OcelotLattice, "reference_p0c", property(lambda self: 1e9))  # no beam read
     lattice.tw_focusing = False
     lattice.reference_start = (0.0, 0.0, 1e9)
-    lattice.writeElements()
+    lattice.write_elements()
 
     def kicks():
         navi = lattice.navi_setup(write_beams=True)
@@ -616,7 +616,7 @@ def test_end_beams_only_set_later_writes_less_but_keeps_ocelots_steps(tmp_path, 
 def test_the_reference_particle_follows_the_sampling(index, interval, sampled):
     """Ocelot sampled the beam and kept the full beam's reference index."""
     line = SimpleNamespace(sample_interval=interval)
-    assert frameworkLattice.sampled_index(line, index) == sampled
+    assert FrameworkLattice.sampled_index(line, index) == sampled
 
 
 @pytest.mark.parametrize("code", RING_CODES + ["bmad"])
@@ -653,7 +653,7 @@ def _referenced(beam, recorded=None):
         global_parameters={"beam": beam}, _input_reference=recorded, design_p0c=None,
         fixed_reference=False,
     )
-    line._input_mean = lambda coord: frameworkLattice._input_mean(line, coord)
+    line._input_mean = lambda coord: FrameworkLattice._input_mean(line, coord)
     return line
 
 
@@ -661,19 +661,19 @@ def test_the_reference_is_the_incoming_beams_before_sampling(seed_beam):
     seed = _read(seed_beam)
     full = float(np.mean(seed.cp.val))
     every_other = SimpleNamespace(sample_interval=2)
-    every_other.sampled_index = lambda i: frameworkLattice.sampled_index(every_other, i)
-    sampled = frameworkLattice.sample_beam(every_other, seed)
+    every_other.sampled_index = lambda i: FrameworkLattice.sampled_index(every_other, i)
+    sampled = FrameworkLattice.sample_beam(every_other, seed)
     line = _referenced(sampled, {"cp": full, "t": 1e-9, "z": 0.25})
-    assert frameworkLattice.reference_p0c.fget(line) == full
-    assert frameworkLattice.reference_t0.fget(line) == 1e-9
-    assert frameworkLattice.reference_z0.fget(line) == 0.25
+    assert FrameworkLattice.reference_p0c.fget(line) == full
+    assert FrameworkLattice.reference_t0.fget(line) == 1e-9
+    assert FrameworkLattice.reference_z0.fget(line) == 0.25
     assert float(np.mean(sampled.cp.val)) != pytest.approx(full, rel=1e-6)
 
 
 def test_without_one_recorded_the_reference_is_the_beams_own(seed_beam):
     seed = _read(seed_beam)
     line = _referenced(seed)
-    assert frameworkLattice.reference_p0c.fget(line) == pytest.approx(
+    assert FrameworkLattice.reference_p0c.fget(line) == pytest.approx(
         float(np.mean(seed.cp.val)), rel=1e-15
     )
 
@@ -721,7 +721,7 @@ def _spread_beam(seed_beam):
 def test_ocelot_is_given_px_over_p0_and_read_back_from_it(seed_beam):
     """simba wrote and read the slope p_x / p_z, and the round trip hid it."""
     pytest.importorskip("ocelot")
-    from simba.Modules.Beams import ocelot as rbf_ocelot
+    from simba.modules.beams import ocelot as rbf_ocelot
 
     beam = _spread_beam(seed_beam)
     energy = float(np.mean(beam.energy.val))
@@ -730,7 +730,7 @@ def test_ocelot_is_given_px_over_p0_and_read_back_from_it(seed_beam):
     np.testing.assert_allclose(parray.px(), beam.cpx.val / p0c, rtol=1e-12)
     np.testing.assert_allclose(parray.py(), beam.cpy.val / p0c, rtol=1e-12)
 
-    back = rbf.beam()
+    back = rbf.Beam()
     rbf_ocelot.particle_array_to_beam(back, parray)
     for coord in ("cpx", "cpy", "cpz"):
         np.testing.assert_allclose(
@@ -740,7 +740,7 @@ def test_ocelot_is_given_px_over_p0_and_read_back_from_it(seed_beam):
 
 def test_cheetah_is_given_px_over_p0c_and_read_back_from_it(seed_beam):
     pytest.importorskip("cheetah")
-    from simba.Modules.Beams import cheetah as rbf_cheetah
+    from simba.modules.beams import cheetah as rbf_cheetah
 
     beam = _spread_beam(seed_beam)
     energy = float(np.mean(beam.energy.val))
@@ -749,8 +749,8 @@ def test_cheetah_is_given_px_over_p0c_and_read_back_from_it(seed_beam):
     np.testing.assert_allclose(particle_beam.px.numpy(), beam.cpx.val / p0c, rtol=1e-12)
     np.testing.assert_allclose(particle_beam.py.numpy(), beam.cpy.val / p0c, rtol=1e-12)
 
-    back = rbf.beam()
-    rbf_cheetah.interpret_cheetah_ParticleBeam(back, particle_beam)
+    back = rbf.Beam()
+    rbf_cheetah.interpret_cheetah_particle_beam(back, particle_beam)
     # Cheetah's electron is 0.0125 eV lighter than simba's: 1e-9 in cp here
     for coord in ("cpx", "cpy", "cpz"):
         np.testing.assert_allclose(
@@ -761,9 +761,9 @@ def test_cheetah_is_given_px_over_p0c_and_read_back_from_it(seed_beam):
 def _fake(start_s, first_length):
     line = SimpleNamespace(
         start_s=start_s,
-        startObject=SimpleNamespace(physical=SimpleNamespace(length=first_length)),
+        start_object=SimpleNamespace(physical=SimpleNamespace(length=first_length)),
     )
-    return frameworkLattice.entrance_s.fget(line)
+    return FrameworkLattice.entrance_s.fget(line)
 
 
 def test_the_entrance_is_the_start_on_a_marker():
@@ -784,7 +784,7 @@ def test_every_code_rematches_to_the_input_twiss(code, tmp_path, seed_beam):
     lattice = framework["FODO"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        lattice.preProcess()
+        lattice.pre_process()
     twiss = lattice.global_parameters["beam"].twiss
     assert float(twiss.beta_x.val) == pytest.approx(7.0, rel=1e-6), code
     assert float(twiss.alpha_x.val) == pytest.approx(-1.5, rel=1e-6), code
@@ -799,7 +799,7 @@ def test_a_plane_without_twiss_is_left_alone(code, tmp_path, seed_beam):
     lattice = framework["FODO"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        lattice.preProcess()
+        lattice.pre_process()
     # not exactly: rematching x keeps each particle's cp and y', so moving x'
     # moves py a little (measured: beta_y by 3.6e-8, `rematchXPlane` alone)
     beta_y = float(lattice.global_parameters["beam"].twiss.beta_y.val)
@@ -874,7 +874,7 @@ def test_xsuite_native_time_is_its_own_zeta(runs, tmp_path, seed_beam):
     lattice = framework["FODO"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        lattice.preProcess()
+        lattice.pre_process()
     for element in ("MID", "M3"):
         for turn, subdir in ((1, runs("xsuite", turns=1)), (TURNS, runs("xsuite"))):
             with open(os.path.join(subdir, f"{element}.xsuite.json")) as handle:
@@ -895,9 +895,9 @@ class _Clocked:
         self.reference_clock = (1e-9, np.array([0.0, 2e-8, 4e-8]), np.array([0.9, 0.95]), None)
         self.native_time_scale = LATTICES[code].native_time_scale
 
-    reference_time = frameworkLattice.reference_time
-    time_to_native = frameworkLattice.time_to_native
-    time_from_native = frameworkLattice.time_from_native
+    reference_time = FrameworkLattice.reference_time
+    time_to_native = FrameworkLattice.time_to_native
+    time_from_native = FrameworkLattice.time_from_native
 
 
 @pytest.mark.parametrize("code", RING_CODES)
@@ -934,7 +934,7 @@ def test_xsuite_on_the_gpu_hands_the_conversion_workers_cpu_data(tmp_path, seed_
     """A forked worker cannot use CUDA, so what it converts must already be numpy: a
     monitor copied to the CPU still has its data on the GPU."""
     skip_missing("xsuite")
-    from simba.Codes.Xsuite.Xsuite import has_cupy, xsuiteLattice
+    from simba.codes.xsuite.xsuite import has_cupy, XsuiteLattice
 
     if not has_cupy:
         pytest.skip("no GPU")
@@ -945,7 +945,7 @@ def test_xsuite_on_the_gpu_hands_the_conversion_workers_cpu_data(tmp_path, seed_
         for output in outputs:
             convert(output)
 
-    monkeypatch.setattr(xsuiteLattice, "convert_outputs", convert_outputs)
+    monkeypatch.setattr(XsuiteLattice, "convert_outputs", convert_outputs)
     framework = _framework(tmp_path, "xsuite", {"turns": 2, "context": "gpu"}, seed_beam)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -959,17 +959,17 @@ def test_sampling_takes_every_per_particle_array():
     """Sampling went through a fixed list of keys and skipped any it could not
     slice: `clock` (one per particle on an ASTRA beam) was not in the list, and a
     unitless `nmacro` array failed, so both stayed the full beam's length."""
-    from simba.Modules.units import UnitValue
-    beam = frameworkGenerator(
+    from simba.modules.units import UnitValue
+    beam = FrameworkGenerator(
         initial_momentum=5e6, sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
         sigma_z=1e-3, sigma_pz=1e3, charge=100e-12, number_of_particles=400,
     ).generate()
     n = len(beam.x)
-    beam.Particles.clock = UnitValue(np.arange(n, dtype=float), "s")
-    beam.Particles.nmacro = np.full(n, 3.0)
+    beam.particles.clock = UnitValue(np.arange(n, dtype=float), "s")
+    beam.particles.nmacro = np.full(n, 3.0)
     every_fourth = SimpleNamespace(sample_interval=4)
-    every_fourth.sampled_index = lambda i: frameworkLattice.sampled_index(every_fourth, i)
-    sampled = frameworkLattice.sample_beam(every_fourth, beam)._beam
+    every_fourth.sampled_index = lambda i: FrameworkLattice.sampled_index(every_fourth, i)
+    sampled = FrameworkLattice.sample_beam(every_fourth, beam)._beam
     for key in ["x", "px", "t", "clock", "nmacro", "particle_mass", "charge"]:
         assert len(np.atleast_1d(getattr(getattr(sampled, key), "val", getattr(sampled, key)))) == n // 4, key
     np.testing.assert_array_equal(np.asarray(sampled.clock.val), np.arange(0, n, 4))

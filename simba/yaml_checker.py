@@ -1,7 +1,7 @@
 import sys, os
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/../")
-import simba.Framework as fw
+import simba.framework as fw
 import argparse
 
 
@@ -26,7 +26,7 @@ def main(argv=None):
     """
     args = parse_arguments(argv)
     lattice = fw.Framework(directory=".")
-    lattice.loadSettings(args.filename)
+    lattice.load_settings(args.filename)
     lattice.check_lattice(decimals=args.decimals)
 
 

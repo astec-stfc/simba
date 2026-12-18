@@ -3,7 +3,7 @@ ImpactX then Wake-T's numba moved the count between Bmad runs on CI."""
 
 from pytao.core import init_libtao
 
-from simba.Codes.Bmad.Bmad import preload_bmad_gsl
+from simba.codes.bmad.bmad import preload_bmad_gsl
 
 from helpers import BMAD_SO
 

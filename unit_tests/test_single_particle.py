@@ -3,12 +3,12 @@
 import numpy as np
 import pytest
 
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
-from simba.Modules.Matrices import (
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
+from simba.modules.matrices import (
     map_from_probes,
     probe_grid,
     transform_distribution,
@@ -24,9 +24,9 @@ class FakeLine:
         self.code = code
         self.supports_single_particle = supports
 
-    single_particle = frameworkLattice.single_particle
-    check_single_particle_supported = frameworkLattice.check_single_particle_supported
-    codes_that_can = frameworkLattice.codes_that_can
+    single_particle = FrameworkLattice.single_particle
+    check_single_particle_supported = FrameworkLattice.check_single_particle_supported
+    codes_that_can = FrameworkLattice.codes_that_can
 
 
 def test_the_default_is_the_full_distribution():
@@ -46,7 +46,7 @@ def test_asking_a_code_that_cannot_warns_that_the_results_still_stand():
 
 def test_the_flag_no_longer_lives_on_madx():
     """A field on the subclass would shadow the base property and quietly win."""
-    assert "single_particle" not in madxLattice.model_fields
+    assert "single_particle" not in MadxLattice.model_fields
 
 
 def test_the_grid_is_thirteen_probes():
@@ -122,11 +122,11 @@ def test_the_centroid_lands_where_the_probe_did():
 
 
 @pytest.mark.parametrize(
-    "cls", [xsuiteLattice, ocelotLattice, bmadLattice], ids=lambda c: c.__name__
+    "cls", [XsuiteLattice, OcelotLattice, BmadLattice], ids=lambda c: c.__name__
 )
 def test_the_codes_that_record_a_trajectory(cls):
-    assert cls.track_reference_particle is not frameworkLattice.track_reference_particle
+    assert cls.track_reference_particle is not FrameworkLattice.track_reference_particle
 
 
 def test_the_base_class_records_nothing():
-    assert frameworkLattice.track_reference_particle(frameworkLattice) == {}
+    assert FrameworkLattice.track_reference_particle(FrameworkLattice) == {}

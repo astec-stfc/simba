@@ -8,13 +8,13 @@ import shutil
 import numpy as np
 import pytest
 
-import simba.Framework as fw
+import simba.framework as fw
 from helpers import fodo_machine, read_beam, skip_missing
 from laura.models.element import Wakefield
 from laura.translator.utils.fields import FieldMap
 from laura.translator.utils.fields.field_parameter import FieldParameter
 from laura.translator.utils.units import UnitValue
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.generators import FrameworkGenerator
 
 CHARGE, SIGMA_Z, P0C = 100e-12, 1e-4, 135e6
 LENGTH, RADIUS, WAVELENGTH = 0.1, 0.5e-3, 1e-3
@@ -47,7 +47,7 @@ def wake_file(directory, transverse=False):
 def seed(tmp_path_factory, **offset):
     directory = tmp_path_factory.mktemp("seed")
     np.random.seed(1)
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=P0C,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -91,7 +91,7 @@ def track(tmp_path, tmp_path_factory, beam, code, transverse=False, enabled=True
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     framework.track()
     return read_beam(framework.subdirectory, "M1"), read_beam(framework.subdirectory, "M3")
@@ -112,7 +112,7 @@ def test_wakefield_element_loses_the_analytic_energy(tmp_path, tmp_path_factory,
 def test_wakefield_element_kicks_an_offset_beam(tmp_path, tmp_path_factory, offset_beam, code):
     """Particle by particle: dx' = L x0 sum_{ahead} q W_perp(dz) / p (Ocelot got none)."""
     before, after = track(tmp_path, tmp_path_factory, offset_beam, code, transverse=True)
-    q = np.abs(before.Particles.charge.val)
+    q = np.abs(before.particles.charge.val)
     z = -(before.t.val - before.t.val.mean()) * 2.998e8  # head at +z
     dz = 2e-6
     edges = np.arange(z.min() - dz, z.max() + 2 * dz, dz)

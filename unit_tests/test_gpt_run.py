@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from simba import Framework_objects
-from simba.Codes.GPT.GPT import GPT_V_MIN_MARGIN, gptLattice
-from simba.Modules.constants import speed_of_light
+from simba import framework_objects
+from simba.codes.gpt.gpt import GPT_V_MIN_MARGIN, GptLattice
+from simba.modules.constants import speed_of_light
 
 
 def test_a_failed_gpt_run_says_why(tmp_path):
@@ -28,11 +28,11 @@ def test_a_failed_gpt_run_says_why(tmp_path):
         executables=Executables(gpt=[str(gpt)]),
         global_parameters={"GPTLICENSE": "1", "master_subdir": str(tmp_path)},
     )
-    stub.run_command = lambda *a, **k: Framework_objects.frameworkLattice.run_command(stub, *a, **k)
-    stub._gpt_split = lambda: gptLattice._gpt_split(stub)
-    stub.gpt_tool = lambda name: gptLattice.gpt_tool(stub, name)
+    stub.run_command = lambda *a, **k: framework_objects.FrameworkLattice.run_command(stub, *a, **k)
+    stub._gpt_split = lambda: GptLattice._gpt_split(stub)
+    stub.gpt_tool = lambda name: GptLattice.gpt_tool(stub, name)
     with pytest.raises(RuntimeError, match="syntax error"):
-        gptLattice.run(stub)
+        GptLattice.run(stub)
     assert "syntax error" in (tmp_path / "T.log").read_text()
 
 
@@ -56,10 +56,10 @@ def test_gpts_libraries_come_from_the_configured_install(tmp_path):
         global_parameters={"GPTLICENSE": "1", "master_subdir": str(tmp_path)},
         run_command=run_command,
     )
-    stub._gpt_split = lambda: gptLattice._gpt_split(stub)
-    stub.gpt_tool = lambda name: gptLattice.gpt_tool(stub, name)
+    stub._gpt_split = lambda: GptLattice._gpt_split(stub)
+    stub.gpt_tool = lambda name: GptLattice.gpt_tool(stub, name)
     with pytest.raises(RuntimeError, match="stop"):
-        gptLattice.run(stub)
+        GptLattice.run(stub)
     assert envs[0]["LD_LIBRARY_PATH"].split(":")[-1] == "/somewhere/GPT3.5/lib"
 
 
@@ -67,18 +67,18 @@ def _timing(definition="beam", **beam):
     start = SimpleNamespace(s=10.0, s_point="middle", length=0.0, middle=SimpleNamespace(z=4.0))
     stub = SimpleNamespace(
         global_parameters={"beam": SimpleNamespace(**beam)},
-        startObject=SimpleNamespace(physical=start),
+        start_object=SimpleNamespace(physical=start),
         local_z=lambda point: point.z,
         particle_definition=definition,
     )
-    lines = gptLattice._bunch_timing(stub).splitlines()
+    lines = GptLattice._bunch_timing(stub).splitlines()
     return {k: float(v.rstrip(";")) for k, v in (line.split(" = ") for line in lines)}
 
 
 def test_the_aperture_window_spans_the_bunch_in_s():
     """s = s of the start element + z from it; at t = 0 the head would pass s = 0 at c
     and the slowest tail at bunch_v_min."""
-    t = _timing(z=np.array([3.999, 4.0, 4.001]), Bz=np.array([0.99, 0.999, 0.999]))
+    t = _timing(z=np.array([3.999, 4.0, 4.001]), bz=np.array([0.99, 0.999, 0.999]))
     v_min = 0.99 * speed_of_light * GPT_V_MIN_MARGIN
     assert t["bunch_v_min"] == pytest.approx(v_min)
     assert t["bunch_t_head"] == pytest.approx(-10.001 / speed_of_light)
@@ -86,6 +86,6 @@ def test_the_aperture_window_spans_the_bunch_in_s():
 
 
 def test_from_a_cathode_the_window_opens_at_the_first_emission():
-    t = _timing(z=np.zeros(2), Bz=np.array([1e-3, 1e-3]), t=np.array([1e-12, 5e-12]), definition="laser")
+    t = _timing(z=np.zeros(2), bz=np.array([1e-3, 1e-3]), t=np.array([1e-12, 5e-12]), definition="laser")
     assert t["bunch_t_head"] == pytest.approx(1e-12 - 6.0 / speed_of_light)
     assert t["bunch_t_tail"] == pytest.approx(5e-12 - 6.0 / (1e-3 * speed_of_light * GPT_V_MIN_MARGIN))

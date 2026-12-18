@@ -4,18 +4,18 @@ import shutil
 import types
 import warnings
 from pydantic import ValidationError
-import simba.Framework as fw
-from simba.Framework_objects import chicane
-from simba.Codes.Generators import (
-    frameworkGenerator,
+import simba.framework as fw
+from simba.framework_objects import Chicane
+from simba.codes.generators import (
+    FrameworkGenerator,
     ASTRAGenerator,
     GPTGenerator,
 )
-from simba.Framework_lattices import (
-    elegantLattice,
-    astraLattice,
-    cheetahLattice,
-    bmadLattice,
+from simba.framework_lattices import (
+    ElegantLattice,
+    AstraLattice,
+    CheetahLattice,
+    BmadLattice,
 )
 from laura.models.element import Dipole, Quadrupole, Marker, PhysicalBaseElement
 from laura import LAURA
@@ -58,7 +58,7 @@ def simple_machine(tmp_path):
 
 @pytest.fixture
 def simple_generator(tmp_path):
-    gen = frameworkGenerator(
+    gen = FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)},
         filename="M1.openpmd.hdf5",
         initial_momentum=5e6,
@@ -95,8 +95,8 @@ def sample_framework(tmp_path):
     fw_obj = fw.Framework(directory=str(tmp_path))
     e1 = PhysicalBaseElement(name="E1", hardware_class="Magnet", hardware_type="Dipole", machine_area="A1")
     e2 = PhysicalBaseElement(name="E2", hardware_class="Magnet", hardware_type="Quadrupole", machine_area="A1")
-    fw_obj.elementObjects = {"E1": e1, "E2": e2}
-    fw_obj.original_elementObjects = {"E1": e1.model_copy(deep=True), "E2": e2.model_copy(deep=True)}
+    fw_obj.element_objects = {"E1": e1, "E2": e2}
+    fw_obj.original_element_objects = {"E1": e1.model_copy(deep=True), "E2": e2.model_copy(deep=True)}
     return fw_obj
 
 @pytest.fixture
@@ -133,13 +133,13 @@ def framework_with_machine(simple_machine):
         clean=True,
         verbose=True
     )
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     return framework
 
 def test_framework_settings_and_tracking(framework_with_machine, simple_generator):
     framework = framework_with_machine
     framework.save_settings("test.def", directory=str(simple_generator))
-    framework.loadSettings(filename=str(simple_generator / "test.def"))
+    framework.load_settings(filename=str(simple_generator / "test.def"))
     framework["FODO"].lsc_enable = False
     framework["FODO"].csr_enable = False
     framework.set_lattice_prefix("FODO", f"{simple_generator}/")
@@ -148,46 +148,46 @@ def test_framework_settings_and_tracking(framework_with_machine, simple_generato
     # the settings.def saved beside the run loads the lattice saved with it
     saved = os.path.join(framework.subdirectory, "lattice")
     rerun = fw.Framework(directory=str(simple_generator / "rerun"))
-    rerun.loadSettings(filename=os.path.join(framework.subdirectory, "settings.def"))
+    rerun.load_settings(filename=os.path.join(framework.subdirectory, "settings.def"))
     assert rerun.settings["element_list"] == os.path.join(saved, "summary.yaml")
     assert rerun.settings["section"] == os.path.join(saved, "_sections.yaml")
     assert rerun.settings["layout"] == os.path.join(saved, "_layouts.yaml")
     assert rerun.machine.sections["FODO"].names == ["M1", "QUAD1F", "QUAD1D", "M3"]
     with pytest.raises(FileNotFoundError):
-        framework.loadSettings(filename="non_existent.def")
+        framework.load_settings(filename="non_existent.def")
     with pytest.raises(ValueError):
-        framework.loadSettings()
+        framework.load_settings()
 
-def test_getElement(sample_framework):
+def test_get_element(sample_framework):
     fw_obj = sample_framework
-    assert fw_obj.getElement("E1").name == "E1"
-    assert fw_obj.getElement("E1", "hardware_type") == "Dipole"
+    assert fw_obj.get_element("E1").name == "E1"
+    assert fw_obj.get_element("E1", "hardware_type") == "Dipole"
     with pytest.warns(UserWarning):
-        assert fw_obj.getElement("NonExistent") == {}
+        assert fw_obj.get_element("NonExistent") == {}
 
 def test_original_elements_are_copies_sharing_one_trajectory(framework_with_machine):
     """Copied per element, each took the section trajectory: CLIC DR needed 8.8 GB."""
     fw_obj = framework_with_machine
-    names = [n for n in fw_obj.elementObjects if fw_obj.elementObjects[n].physical._trajectory]
+    names = [n for n in fw_obj.element_objects if fw_obj.element_objects[n].physical._trajectory]
     assert len(names) > 1
-    originals = [fw_obj.original_elementObjects[n] for n in names]
-    assert all(o is not fw_obj.elementObjects[n] for o, n in zip(originals, names))
+    originals = [fw_obj.original_element_objects[n] for n in names]
+    assert all(o is not fw_obj.element_objects[n] for o, n in zip(originals, names))
     assert len({id(o.physical._trajectory) for o in originals}) == 1
-    assert originals[0].physical._trajectory is not fw_obj.elementObjects[names[0]].physical._trajectory
+    assert originals[0].physical._trajectory is not fw_obj.element_objects[names[0]].physical._trajectory
 
 
-def test_getElementType(framework_with_machine):
+def test_get_element_type(framework_with_machine):
     fw_obj = framework_with_machine
-    quads = fw_obj.getElementType("Quadrupole")
+    quads = fw_obj.get_element_type("Quadrupole")
     assert any(e["name"] == "QUAD1F" for e in quads)
-    elements = fw_obj.getElementType(["Quadrupole", "Marker"])
+    elements = fw_obj.get_element_type(["Quadrupole", "Marker"])
     assert any(e["name"] == "QUAD1F" for e in elements[0])
     assert any(e["name"] == "M1" for e in elements[1])
 
-def test_modifyElement(sample_framework):
+def test_modify_element(sample_framework):
     fw_obj = sample_framework
-    fw_obj.modifyElement("E1", "name", "NewE1")
-    assert fw_obj.elementObjects["E1"].name == "NewE1"
+    fw_obj.modify_element("E1", "name", "NewE1")
+    assert fw_obj.element_objects["E1"].name == "NewE1"
 
 
 def test_check_lattice_after_chicane_angle_change(sample_framework):
@@ -200,9 +200,9 @@ def test_check_lattice_after_chicane_angle_change(sample_framework):
         )
         for index in range(4)
     }
-    sample_framework.elementObjects = dipoles
+    sample_framework.element_objects = dipoles
 
-    chicane(
+    Chicane(
         "bunch_compressor",
         sample_framework,
         "chicane",
@@ -226,29 +226,29 @@ def test_check_lattice_catches_a_magnet_the_layout_was_not_told_about(sample_fra
             },
         )
 
-    sample_framework.elementObjects = {"D1": dipole(0.1)}
+    sample_framework.element_objects = {"D1": dipole(0.1)}
     assert sample_framework.check_lattice()
 
-    sample_framework.elementObjects = {"D1": dipole(0.13)}
+    sample_framework.element_objects = {"D1": dipole(0.13)}
     assert not sample_framework.check_lattice()
 
 
-def test_modifyElements(sample_framework):
+def test_modify_elements(sample_framework):
     fw_obj = sample_framework
-    fw_obj.modifyElements(["E1", "E2"], "alias", "mag")
-    assert all(e.alias == ["mag"] for e in fw_obj.elementObjects.values())
+    fw_obj.modify_elements(["E1", "E2"], "alias", "mag")
+    assert all(e.alias == ["mag"] for e in fw_obj.element_objects.values())
 
-def test_modifyElementType(sample_framework):
+def test_modify_element_type(sample_framework):
     fw_obj = sample_framework
-    fw_obj.modifyElementType("Dipole", "machine_area", "new_area")
-    assert fw_obj.elementObjects["E1"].machine_area == "new_area"
+    fw_obj.modify_element_type("Dipole", "machine_area", "new_area")
+    assert fw_obj.element_objects["E1"].machine_area == "new_area"
 
 @pytest.mark.parametrize(
     "kwargs", [{}, {"elements": ["E1"]}, {"elementtype": "Dipole"}], ids=["all", "single", "by_type"]
 )
 def test_detect_changes(sample_framework, kwargs):
     fw_obj = sample_framework
-    fw_obj.modifyElement("E1", "machine_area", "new_area")
+    fw_obj.modify_element("E1", "machine_area", "new_area")
     changes = fw_obj.detect_changes(**kwargs)
     assert "E1" in changes
     assert "machine_area" in str(changes["E1"])
@@ -266,7 +266,7 @@ def test_the_whole_machine_is_saved_as_one_summary_file(framework_with_machine, 
 
 def test_save_and_load_changes_file(sample_framework, tmp_path):
     fw_obj = sample_framework
-    fw_obj.modifyElement("E2", "virtual_name", "VE2")
+    fw_obj.modify_element("E2", "virtual_name", "VE2")
     changes_file = tmp_path / "changes.yaml"
     fw_obj.save_changes_file(filename=str(changes_file))
     assert changes_file.exists()
@@ -281,10 +281,10 @@ def test_save_and_load_changes_file(sample_framework, tmp_path):
 def test_clear(sample_framework):
     fw_obj = sample_framework
     fw_obj.clear()
-    assert fw_obj.elementObjects == {}
-    assert fw_obj.latticeObjects == {}
-    assert fw_obj.commandObjects == {}
-    assert fw_obj.groupObjects == {}
+    assert fw_obj.element_objects == {}
+    assert fw_obj.lattice_objects == {}
+    assert fw_obj.command_objects == {}
+    assert fw_obj.group_objects == {}
 
 def test_change_subdirectory(sample_framework):
     fw_obj = sample_framework
@@ -294,56 +294,56 @@ def test_change_subdirectory(sample_framework):
     shutil.rmtree("./new_subdir")
 
 def test_change_lattice_code(framework_with_machine):
-    framework_with_machine.change_Lattice_Code("FODO", "elegant")
-    assert isinstance(framework_with_machine.latticeObjects["FODO"], elegantLattice)
-    framework_with_machine.change_Lattice_Code("FODO", "bmad")
-    assert isinstance(framework_with_machine.latticeObjects["FODO"], bmadLattice)
-    framework_with_machine.change_Lattice_Code("All", "cheetah")
-    assert isinstance(framework_with_machine.latticeObjects["FODO"], cheetahLattice)
-    framework_with_machine.change_Lattice_Code(["FODO"], "astra")
-    assert isinstance(framework_with_machine.latticeObjects["FODO"], astraLattice)
+    framework_with_machine.change_lattice_code("FODO", "elegant")
+    assert isinstance(framework_with_machine.lattice_objects["FODO"], ElegantLattice)
+    framework_with_machine.change_lattice_code("FODO", "bmad")
+    assert isinstance(framework_with_machine.lattice_objects["FODO"], BmadLattice)
+    framework_with_machine.change_lattice_code("All", "cheetah")
+    assert isinstance(framework_with_machine.lattice_objects["FODO"], CheetahLattice)
+    framework_with_machine.change_lattice_code(["FODO"], "astra")
+    assert isinstance(framework_with_machine.lattice_objects["FODO"], AstraLattice)
 
 
 def test_modify_lattices(framework_with_machine):
-    framework_with_machine.modifyLattices("FODO", "lsc_enable", False)
-    assert not framework_with_machine.latticeObjects["FODO"].lsc_enable
-    framework_with_machine.modifyLattices(["FODO"], "csr_enable", False)
-    assert not framework_with_machine.latticeObjects["FODO"].csr_enable
+    framework_with_machine.modify_lattices("FODO", "lsc_enable", False)
+    assert not framework_with_machine.lattice_objects["FODO"].lsc_enable
+    framework_with_machine.modify_lattices(["FODO"], "csr_enable", False)
+    assert not framework_with_machine.lattice_objects["FODO"].csr_enable
 
 def test_change_generator(framework_with_machine):
-    framework_with_machine.add_Generator(code="astra")
-    assert isinstance(framework_with_machine.latticeObjects["generator"], ASTRAGenerator)
-    framework_with_machine.add_Generator(code="gpt")
-    assert isinstance(framework_with_machine.latticeObjects["generator"], GPTGenerator)
-    framework_with_machine.add_Generator(code="simba")
-    assert isinstance(framework_with_machine.latticeObjects["generator"], frameworkGenerator)
+    framework_with_machine.add_generator(code="astra")
+    assert isinstance(framework_with_machine.lattice_objects["generator"], ASTRAGenerator)
+    framework_with_machine.add_generator(code="gpt")
+    assert isinstance(framework_with_machine.lattice_objects["generator"], GPTGenerator)
+    framework_with_machine.add_generator(code="simba")
+    assert isinstance(framework_with_machine.lattice_objects["generator"], FrameworkGenerator)
     framework_with_machine.change_generator("gpt")
-    assert isinstance(framework_with_machine.latticeObjects["generator"], GPTGenerator)
+    assert isinstance(framework_with_machine.lattice_objects["generator"], GPTGenerator)
     framework_with_machine.change_generator("simba")
-    assert isinstance(framework_with_machine.latticeObjects["generator"], frameworkGenerator)
+    assert isinstance(framework_with_machine.lattice_objects["generator"], FrameworkGenerator)
     with pytest.raises(ValidationError), pytest.warns(UserWarning):
         framework_with_machine.change_generator("none")
     framework_with_machine.change_generator("ASTRA")
-    assert isinstance(framework_with_machine.latticeObjects["generator"], ASTRAGenerator)
+    assert isinstance(framework_with_machine.lattice_objects["generator"], ASTRAGenerator)
 
 
 def test_modify_lattice_with_lists(framework_with_machine):
-    framework_with_machine.modifyLattice("FODO", ["lsc_enable", "csr_enable"], [False, False])
-    assert not framework_with_machine.latticeObjects["FODO"].lsc_enable
-    assert not framework_with_machine.latticeObjects["FODO"].csr_enable
+    framework_with_machine.modify_lattice("FODO", ["lsc_enable", "csr_enable"], [False, False])
+    assert not framework_with_machine.lattice_objects["FODO"].lsc_enable
+    assert not framework_with_machine.lattice_objects["FODO"].csr_enable
 
 
 def test_detect_changes_generator_reports_only_changed_fields(sample_framework, tmp_path):
-    gen = frameworkGenerator(global_parameters={"master_subdir": str(tmp_path)}, charge=1e-12)
+    gen = FrameworkGenerator(global_parameters={"master_subdir": str(tmp_path)}, charge=1e-12)
     sample_framework.generator = gen
-    sample_framework.original_elementObjects["generator"] = gen.model_copy(deep=True)
+    sample_framework.original_element_objects["generator"] = gen.model_copy(deep=True)
     gen.charge = 2e-12
     assert sample_framework.detect_changes(elements=["generator"]) == {"generator": {"charge": 2e-12}}
 
 
 def test_framework_directory_element_prints_laura_element(sample_framework):
     directory = types.SimpleNamespace(framework=sample_framework)
-    assert fw.frameworkDirectory.element(directory, "E1").name == "E1"
+    assert fw.FrameworkDirectory.element(directory, "E1").name == "E1"
 
 
 def test_yaml_checker_builds_a_framework(tmp_path, monkeypatch):
@@ -360,7 +360,7 @@ def test_an_unknown_def_key_warns(tmp_path):
     # settingsFilename is in every saved .def: FrameworkSettings is a Munch, so it is saved as a key
     path.write_text(yaml.safe_dump({"fiels": {}, "settingsFilename": "typo.def", "files": {}}))
     with pytest.warns(UserWarning, match="fiels") as record:
-        fw.FrameworkSettings().loadSettings(str(path))
+        fw.FrameworkSettings().load_settings(str(path))
     assert not any("settingsFilename" in str(w.message) for w in record)
 
 
@@ -369,7 +369,7 @@ def test_apply_changes_to_an_unknown_name_raises_and_changes_nothing(sample_fram
         sample_framework.apply_changes(
             {"E1": {"machine_area": "B1"}, "NO-SUCH-ELEMENT": {"k1l": 1.0}}
         )
-    assert sample_framework.elementObjects["E1"].machine_area == "A1"
+    assert sample_framework.element_objects["E1"].machine_area == "A1"
 
 
 def test_apply_changes_raises_when_a_parameter_cannot_be_set(sample_framework):
@@ -395,24 +395,24 @@ def test_a_laura_error_is_not_hidden_by_a_retry(framework_with_machine, monkeypa
 
     monkeypatch.setattr(fw, "LAURA", failing_laura)
     with pytest.raises(ValueError, match="the real error"):
-        framework_with_machine.loadSettings(settings=framework_with_machine.settings)
+        framework_with_machine.load_settings(settings=framework_with_machine.settings)
     for name in ("layout", "section", "element_list"):
         setattr(framework_with_machine, name, None)
     with pytest.raises(ValueError, match="the real error"):
-        framework_with_machine.setupLAURA()
+        framework_with_machine.setup_laura()
     assert len(calls) == 2
 
 
 def test_s_values_skip_the_generator_and_do_not_hide_errors(framework_with_machine, monkeypatch):
-    assert len(framework_with_machine.getSValues()) == len(
-        framework_with_machine.getSValuesElements()
+    assert len(framework_with_machine.get_s_values()) == len(
+        framework_with_machine.get_s_values_elements()
     )
     monkeypatch.setattr(
-        type(framework_with_machine.latticeObjects["FODO"]), "getSValues",
+        type(framework_with_machine.lattice_objects["FODO"]), "get_s_values",
         lambda self: 1 / 0,
     )
     with pytest.raises(ZeroDivisionError):
-        framework_with_machine.getSValues()
+        framework_with_machine.get_s_values()
 
 
 def test_path_arc_lengths_warns_when_laura_cannot_give_them(framework_with_machine, monkeypatch):
@@ -427,7 +427,7 @@ def test_path_arc_lengths_warns_when_laura_cannot_give_them(framework_with_machi
 
 def test_copylink_raises_when_the_copy_fails(tmp_path):
     """A missing GPT field file was printed and the run went on without it."""
-    from simba.FrameworkHelperFunctions import copylink
+    from simba.framework_helper_functions import copylink
     with pytest.raises(FileNotFoundError):
         copylink(str(tmp_path / "missing.gdf"), str(tmp_path / "out.gdf"))
     (tmp_path / "field.gdf").write_text("x")
@@ -469,7 +469,7 @@ def test_load_directory_reads_the_settings_file_it_is_given(tracked_directory):
         os.path.join(tracked_directory, "other.def"),
     )
     fwdir = fw.load_directory(tracked_directory, settings="other.def")
-    assert fwdir.framework.settings.settingsFilename.endswith("other.def")
+    assert fwdir.framework.settings.settings_filename.endswith("other.def")
 
 
 def test_find_master_lattice_from_saved_settings(tmp_path):
@@ -487,11 +487,28 @@ def test_find_master_lattice_from_saved_settings(tmp_path):
     assert fw._find_master_lattice(str(run / "settings.def")) is None
 
 
+def test_saved_settings_keep_the_legacy_filename_key(framework_with_machine, tmp_path):
+    # _find_master_lattice and released SIMBA read settingsFilename from a saved .def
+    import yaml
+    framework_with_machine.save_settings(directory=str(tmp_path))
+    saved = yaml.safe_load((tmp_path / "settings.def").read_text())
+    assert saved["settingsFilename"] == framework_with_machine.settings.settings_filename
+    assert "settings_filename" not in saved
+
+
+def test_ocelot_reads_the_track_beam_settings_key(framework_with_machine):
+    # the settings key kept its camelCase spelling when the field became track_beam
+    framework = framework_with_machine
+    framework.settings["files"]["FODO"]["trackBeam"] = False
+    framework.load_settings(settings=framework.settings)
+    assert framework["FODO"].track_beam is False
+
+
 def test_change_lattice_code_is_saved(framework_with_machine, tmp_path):
     # #23: settings.def kept the .def's code after change_Lattice_Code
     framework = framework_with_machine
-    framework.change_Lattice_Code("FODO", "elegant")
-    assert type(framework["FODO"]).__name__ == "elegantLattice"
+    framework.change_lattice_code("FODO", "elegant")
+    assert type(framework["FODO"]).__name__ == "ElegantLattice"
     assert framework["FODO"].code == "elegant"
     framework.save_settings(directory=str(tmp_path))
     saved = fw.FrameworkSettings(str(tmp_path / "settings.def"))
@@ -503,7 +520,7 @@ def test_remote_password_is_not_saved_or_shown(framework_with_machine, tmp_path)
     block = framework.settings.files["FODO"]
     block["code"] = "elegant"
     block["remote"] = {"server": "apclara1", "username": "u", "password": "s3cret"}
-    framework.read_Lattice("FODO", block)
+    framework.read_lattice("FODO", block)
     line = framework["FODO"]
     assert line.remote_setup["password"] == "s3cret"
     framework.save_settings(directory=str(tmp_path))
@@ -512,5 +529,5 @@ def test_remote_password_is_not_saved_or_shown(framework_with_machine, tmp_path)
     assert "s3cret" not in str(fw.Framework(directory=str(tmp_path), password="s3cret"))
     # no password: SSH keys / agent
     block["remote"] = {"server": "apclara1", "username": "u"}
-    framework.read_Lattice("FODO", block)
+    framework.read_lattice("FODO", block)
     assert framework["FODO"].remote_setup["password"] is None

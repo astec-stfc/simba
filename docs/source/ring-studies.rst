@@ -30,7 +30,7 @@ is drawn again, more finely, in :ref:`device-programs`.
    Not every code can honour every setting, and a code that cannot **says so** and
    carries on rather than quietly doing something else. The warnings name the codes
    that can, read off the codes' own ``supports_*`` flags
-   (:meth:`~simba.Framework_objects.frameworkLattice.codes_that_can`) so the list
+   (:meth:`~simba.framework_objects.FrameworkLattice.codes_that_can`) so the list
    cannot fall behind them. See :ref:`ring-capabilities`, and
    :ref:`simba-warnings` for silencing them by kind.
 
@@ -281,7 +281,7 @@ turns off both the plane lookup and the sign conversion, and is the escape hatch
 for an element simba has no default for. Without it, an element with both planes
 (a MAD-X ``KICKER``, an Xsuite multipole) is set in its own plane, from its LAURA
 ``hardware_type``, in every code
-(:meth:`~simba.Framework_objects.frameworkLattice.program_attribute`). A program
+(:meth:`~simba.framework_objects.FrameworkLattice.program_attribute`). A program
 naming an element the line does not have warns in every code too.
 
 How each code does it
@@ -499,7 +499,7 @@ own. The reference reaches a cavity at
    :math:`V\cos\phi` to the reference energy. That is right for a linac, but
    it means a ring's beam never slips. On a ring, SIMBA puts the reference
    back at each cavity's exit
-   (:class:`~simba.Codes.Ocelot.fixedreference.FixedReference`), keeping
+   (:class:`~simba.codes.ocelot.fixedreference.FixedReference`), keeping
    each particle's absolute momentum. Ocelot's periodic optics with a cavity
    in the ring also needed the reference energy passed in.
 
@@ -722,7 +722,7 @@ Beyond the usual beam and Twiss output:
     One particle's ``x``/``px``/``y``/``py`` on every turn — what a ring study
     usually wants, and what bunch tracking does not give.
 
-:mod:`simba.Modules.plotting.ring` plots the last three:
+:mod:`simba.modules.plotting.ring` plots the last three:
 ``plot_dynamic_aperture``, ``plot_frequency_map`` and ``plot_amplitude_map``, with
 ``resonance_lines`` to overlay the tune diagram. ``plot_dynamic_aperture`` draws
 the boundary (``aperture_boundary``, the same as ``dynamic_aperture_boundary()``),
@@ -735,13 +735,13 @@ three maps per code. In short:
 .. code-block:: python
 
     ring = framework["RING"]       # tracking: {turns: 512, dynamic_aperture: {...}}
-    ring.preProcess()
+    ring.pre_process()
     ring.write()
     aperture = ring.run_dynamic_aperture()     # (x, y, turns_survived)
     footprint = ring.run_frequency_map()       # (x, y, Qx, Qy, D)
     boundary = ring.dynamic_aperture_boundary(aperture)
 
-    from simba.Modules.plotting.ring import plot_dynamic_aperture, plot_frequency_map
+    from simba.modules.plotting.ring import plot_dynamic_aperture, plot_frequency_map
     plot_dynamic_aperture(aperture, turns=512)
     plot_frequency_map(footprint)
 
@@ -755,7 +755,7 @@ Which Turn a Result Came From
 
 Both the beam and the Twiss objects now carry turn number.
 
-:attr:`~simba.Modules.Beams.beam.turn`
+:attr:`~simba.modules.beams.Beam.turn`
     1-based, and ``None`` where nobody said — a generated distribution, or a file
     written before this existed. A tracked beam always carries a number, including
     on a single-pass line, where it is ``1``. Written into the openPMD file and read
@@ -763,13 +763,13 @@ Both the beam and the Twiss objects now carry turn number.
 
     .. code-block:: python
 
-        import simba.Modules.Beams as rbf
+        import simba.modules.beams as rbf
 
-        beam = rbf.beam()
+        beam = rbf.Beam()
         rbf.openpmd.read_openpmd_beam_file(beam, "M3.openpmd.hdf5")
         beam.turn     # 1000
 
-:attr:`~simba.Modules.Twiss.twiss.turn`
+:attr:`~simba.modules.twiss.Twiss.turn`
     A **column**, not a scalar, because the summary merges every line in the run and
     they need not share a turn count. ``0`` is its "nobody said".
 
@@ -782,11 +782,11 @@ the same input beam. The eleven that move are all bunch statistics — ``sigma_*
 ``mean_*``, ``emit_*n`` — and they come from the particles the *last* turn left
 behind. The column is what says which turn that was.
 
-Only :meth:`~simba.Framework.Framework.save_summary_files` fills it. A Twiss file
+Only :meth:`~simba.framework.Framework.save_summary_files` fills it. A Twiss file
 read on its own has no way to know, because every code writes one per *line*
 however many turns ran; the framework knows the turn count, so the stamping happens
 there rather than in each of ten per-code readers.
-:meth:`~simba.Framework_objects.frameworkLattice.link_handoff_beam` restores the
+:meth:`~simba.framework_objects.FrameworkLattice.link_handoff_beam` restores the
 hand-off between turns from the last turn after the backend has written.
 
 .. _ring-time:
@@ -805,7 +805,7 @@ particle's:
 for pass :math:`j` (0-based) of a line of length :math:`C`, :math:`\beta_k` being
 the reference velocity on pass :math:`k` — constant without a ramp, the ramp's
 otherwise. :math:`t_0` is the incoming beam's mean ``t``, fixed when the beam is
-read (:meth:`~simba.Framework_objects.frameworkLattice.load_input_beam`), so the
+read (:meth:`~simba.framework_objects.FrameworkLattice.load_input_beam`), so the
 same input gives the same clock whichever code tracks it.
 
 The codes do not keep time the same way: elegant's ``t`` is already absolute, and
@@ -813,7 +813,7 @@ the others carry a lag on their own reference instead. Each converts on the way
 out.
 
 A code's own coordinate is still there when it is wanted:
-:meth:`~simba.Framework_objects.frameworkLattice.native_times` gives it for a
+:meth:`~simba.framework_objects.FrameworkLattice.native_times` gives it for a
 beam the code wrote, and ``time_to_native`` / ``time_from_native`` convert either
 way. With :math:`T` the reference clock above,
 
@@ -845,7 +845,7 @@ One turn loop
 
 Ocelot and MAD-X (where it cannot count turns natively, see
 :ref:`native-turns`) track a pass at a time, through one loop
-(:meth:`~simba.Framework_objects.frameworkLattice.run_turns`): programs set at the
+(:meth:`~simba.framework_objects.FrameworkLattice.run_turns`): programs set at the
 start of each turn, RF phases moved each pass (see the ``rf`` setting above), only
 the last pass of a turn recorded, and the line put back as turn 1 had it at the
 end — even if a pass fails — so the optics, a dynamic aperture or a frequency map
@@ -860,13 +860,13 @@ start (``M1-t3``) are written as for any other marker.
 
 ``input: sample_interval: n`` keeps every *n*-th particle, with the total charge
 kept, as the beam is read
-(:meth:`~simba.Framework_objects.frameworkLattice.load_input_beam`), so every code
+(:meth:`~simba.framework_objects.FrameworkLattice.load_input_beam`), so every code
 tracks the same particles and none samples on its own.
 
 A sampled beam keeps the full beam's reference: its mean momentum and time,
 recorded before sampling
-(:attr:`~simba.Framework_objects.frameworkLattice.reference_p0c`,
-:attr:`~simba.Framework_objects.frameworkLattice.reference_t0`):
+(:attr:`~simba.framework_objects.FrameworkLattice.reference_p0c`,
+:attr:`~simba.framework_objects.FrameworkLattice.reference_t0`):
 
 * MAD-X on a linac takes each segment after the first from the beam it is
   given, as it has no other reference past the entrance.
@@ -878,7 +878,7 @@ recorded before sampling
   beam they are given.
 
 elegant, Ocelot and Cheetah track electrons only
-(:attr:`~simba.Framework_objects.frameworkLattice.electrons_only`), and refuse any
+(:attr:`~simba.framework_objects.FrameworkLattice.electrons_only`), and refuse any
 other beam as it is read.
 
 Lost particles
@@ -893,7 +893,7 @@ A study that needs a loss map has to get it from the code directly for now:
 Xsuite's ``state``, ``at_turn`` and ``s``, or elegant's ``&losses``.
 
 Xsuite also moves the particles it loses to the end of its arrays. The reference
-particle (:attr:`~simba.Framework_objects.frameworkLattice.ref_idx`) is now found
+particle (:attr:`~simba.framework_objects.FrameworkLattice.ref_idx`) is now found
 by its ``particle_id``.
 
 .. _xsuite-space-charge:
@@ -914,7 +914,7 @@ it:
 Every ``space_charge_step`` (0.1 m, Ocelot's ``unit_step``), an xfields
 ``SpaceCharge3D`` kick stands for the step around it. Each time the beam passes,
 the kick deposits the beam on its grid, solves for the field and kicks it. The
-grid is ``getGridSizes(N)`` cells a side, as in Ocelot. Any other mode warns
+grid is ``get_grid_sizes(N)`` cells a side, as in Ocelot. Any other mode warns
 (:class:`~simba.exceptions.SpaceChargeModeWarning`) and is tracked without.
 
 Things worth knowing:
@@ -931,7 +931,7 @@ Things worth knowing:
   element. Programs and RF phases are bound to it.
 * **Single-particle studies see no space charge.** The reference orbit, dynamic
   aperture and frequency map track probes, not the bunch, on
-  :attr:`~simba.Codes.Xsuite.Xsuite.xsuiteLattice.single_particle_line`, which
+  :attr:`~simba.codes.xsuite.xsuite.XsuiteLattice.single_particle_line`, which
   has the kicks replaced by markers. So does Xsuite's own twiss.
 * ``pic_solver`` can be set to ``FFTSolver2p5D`` or ``FFTSolver2p5DAveraged``.
   Both are faster, and both ignore the longitudinal field.
@@ -1000,10 +1000,10 @@ and the trajectory is asked for in Python:
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
 
     framework = fw.Framework(machine=machine, directory=outdir, clean=True)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     framework.global_parameters["beam"] = beam
 
     framework.track()
@@ -1016,7 +1016,7 @@ Three things worth knowing before the first call:
 * **The lattice has to exist first.** Xsuite tracks the particle through
   ``self.line`` and elegant writes its own deck beside the lattice file, so call
   this after ``track()`` — or at least after the lattice has been written — rather
-  than straight off ``loadSettings()``.
+  than straight off ``load_settings()``.
 * **A code that cannot do it returns** ``{}`` **rather than raising.** Note the
   asymmetry with ``single_particle`` above: MAD-X is the only ring code that has
   that, and the only one that does not have this.

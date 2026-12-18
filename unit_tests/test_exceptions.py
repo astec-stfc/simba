@@ -10,7 +10,7 @@ import warnings
 import pytest
 
 from simba import exceptions
-from simba.Framework_objects import frameworkLattice
+from simba.framework_objects import FrameworkLattice
 
 GROUPS = (
     exceptions.UnsupportedWarning,
@@ -38,7 +38,7 @@ def test_every_warning_is_in_exactly_one_group(klass):
 
 def test_frameworklattice_words_none_of_its_own_warnings():
     """Every warning frameworkLattice gives is a class from simba.exceptions."""
-    source = inspect.getsource(frameworkLattice)
+    source = inspect.getsource(FrameworkLattice)
     bare = [call for call in re.findall(r"warn\(\s*(\S+)", source)
             if not call.startswith("exceptions.")]
     assert bare == []

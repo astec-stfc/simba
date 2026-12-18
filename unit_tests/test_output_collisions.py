@@ -2,8 +2,8 @@
 
 import pytest
 
-import simba.Framework as sfw
-from simba.Framework_objects import OUTPUT_LINE_SEPARATOR, frameworkLattice
+import simba.framework as sfw
+from simba.framework_objects import OUTPUT_LINE_SEPARATOR, FrameworkLattice
 
 
 class FakeLattice:
@@ -16,7 +16,7 @@ class FakeLattice:
         self.end = end
         self.colliding_outputs = set()
 
-    output_basename = frameworkLattice.output_basename
+    output_basename = FrameworkLattice.output_basename
 
     def writes_output(self, name):
         return True
@@ -31,7 +31,7 @@ class FakeFramework:
     """Exercises the real collision pass over fake lattices."""
 
     def __init__(self, lattices):
-        self.latticeObjects = lattices
+        self.lattice_objects = lattices
         self._line_output_names = sfw.Framework._line_output_names.__get__(self)
 
 
@@ -65,8 +65,8 @@ def test_lines_sharing_no_screens_are_untouched():
         INJ=FakeLattice("INJ", ["SCR1"]),
         LINAC=FakeLattice("LINAC", ["SCR2"]),
     )
-    assert fw.latticeObjects["INJ"].colliding_outputs == set()
-    assert fw.latticeObjects["INJ"].output_basename("SCR1") == "SCR1"
+    assert fw.lattice_objects["INJ"].colliding_outputs == set()
+    assert fw.lattice_objects["INJ"].output_basename("SCR1") == "SCR1"
 
 
 def test_a_shared_screen_is_marked_in_both_lines():
@@ -74,8 +74,8 @@ def test_a_shared_screen_is_marked_in_both_lines():
         PASS1=FakeLattice("PASS1", ["BPM", "SCR1"]),
         PASS2=FakeLattice("PASS2", ["BPM", "SCR2"]),
     )
-    assert fw.latticeObjects["PASS1"].colliding_outputs == {"BPM"}
-    assert fw.latticeObjects["PASS2"].colliding_outputs == {"BPM"}
+    assert fw.lattice_objects["PASS1"].colliding_outputs == {"BPM"}
+    assert fw.lattice_objects["PASS2"].colliding_outputs == {"BPM"}
 
 
 def test_both_occurrences_are_qualified_not_just_the_later():
@@ -85,8 +85,8 @@ def test_both_occurrences_are_qualified_not_just_the_later():
         PASS1=FakeLattice("PASS1", ["BPM"]),
         PASS2=FakeLattice("PASS2", ["BPM"]),
     )
-    assert fw.latticeObjects["PASS1"].output_basename("BPM") == "PASS1-BPM"
-    assert fw.latticeObjects["PASS2"].output_basename("BPM") == "PASS2-BPM"
+    assert fw.lattice_objects["PASS1"].output_basename("BPM") == "PASS1-BPM"
+    assert fw.lattice_objects["PASS2"].output_basename("BPM") == "PASS2-BPM"
 
 
 def test_a_lines_own_unshared_screens_keep_their_names():
@@ -94,7 +94,7 @@ def test_a_lines_own_unshared_screens_keep_their_names():
         PASS1=FakeLattice("PASS1", ["BPM", "SCR1"]),
         PASS2=FakeLattice("PASS2", ["BPM"]),
     )
-    assert fw.latticeObjects["PASS1"].output_basename("SCR1") == "SCR1"
+    assert fw.lattice_objects["PASS1"].output_basename("SCR1") == "SCR1"
 
 
 def test_the_end_of_a_line_counts_as_an_output():
@@ -103,8 +103,8 @@ def test_the_end_of_a_line_counts_as_an_output():
         A=FakeLattice("A", ["SCR1"], end="JOIN"),
         B=FakeLattice("B", ["SCR2"], end="JOIN"),
     )
-    assert fw.latticeObjects["A"].colliding_outputs == {"JOIN"}
-    assert fw.latticeObjects["A"].output_basename("JOIN") == "A-JOIN"
+    assert fw.lattice_objects["A"].colliding_outputs == {"JOIN"}
+    assert fw.lattice_objects["A"].output_basename("JOIN") == "A-JOIN"
 
 
 def test_an_end_shared_with_a_screen_collides():
@@ -112,15 +112,15 @@ def test_an_end_shared_with_a_screen_collides():
         A=FakeLattice("A", ["SCR1"], end="JOIN"),
         B=FakeLattice("B", ["JOIN"]),
     )
-    assert fw.latticeObjects["A"].colliding_outputs == {"JOIN"}
-    assert fw.latticeObjects["B"].colliding_outputs == {"JOIN"}
+    assert fw.lattice_objects["A"].colliding_outputs == {"JOIN"}
+    assert fw.lattice_objects["B"].colliding_outputs == {"JOIN"}
 
 
 def test_three_lines_sharing_one_screen():
     fw = framework(
         **{f"P{n}": FakeLattice(f"P{n}", ["BPM"]) for n in (1, 2, 3)}
     )
-    written = {fw.latticeObjects[f"P{n}"].output_basename("BPM") for n in (1, 2, 3)}
+    written = {fw.lattice_objects[f"P{n}"].output_basename("BPM") for n in (1, 2, 3)}
     assert written == {"P1-BPM", "P2-BPM", "P3-BPM"}
 
 
@@ -130,9 +130,9 @@ def test_the_element_one_line_hands_over_on_keeps_its_plain_name():
         A=FakeLattice("A", ["OTR2"], end="OTR2"),
         B=FakeLattice("B", ["OTR2"], start="OTR2", end="ENDDL1"),
     )
-    assert fw.latticeObjects["A"].colliding_outputs == set()
-    assert fw.latticeObjects["A"].output_basename("OTR2") == "OTR2"
-    assert fw.latticeObjects["B"].output_basename("OTR2") == "OTR2"
+    assert fw.lattice_objects["A"].colliding_outputs == set()
+    assert fw.lattice_objects["A"].output_basename("OTR2") == "OTR2"
+    assert fw.lattice_objects["B"].output_basename("OTR2") == "OTR2"
 
 
 def test_a_handoff_name_a_third_line_also_writes_still_collides():
@@ -143,7 +143,7 @@ def test_a_handoff_name_a_third_line_also_writes_still_collides():
         C=FakeLattice("C", ["OTR2"]),
     )
     for line in ("A", "B", "C"):
-        assert fw.latticeObjects[line].colliding_outputs == {"OTR2"}
+        assert fw.lattice_objects[line].colliding_outputs == {"OTR2"}
 
 
 def test_a_screen_shared_away_from_the_handoff_still_collides():
@@ -151,14 +151,14 @@ def test_a_screen_shared_away_from_the_handoff_still_collides():
         A=FakeLattice("A", ["BPM", "OTR2"], end="OTR2"),
         B=FakeLattice("B", ["BPM", "OTR2"], start="OTR2"),
     )
-    assert fw.latticeObjects["A"].colliding_outputs == {"BPM"}
-    assert fw.latticeObjects["B"].output_basename("OTR2") == "OTR2"
+    assert fw.lattice_objects["A"].colliding_outputs == {"BPM"}
+    assert fw.lattice_objects["B"].output_basename("OTR2") == "OTR2"
 
 
 def test_the_generator_is_skipped():
     fw = FakeFramework({"INJ": FakeLattice("INJ", ["SCR1"])})
     sfw.Framework._mark_colliding_outputs(fw, ["generator", "INJ"])
-    assert fw.latticeObjects["INJ"].colliding_outputs == set()
+    assert fw.lattice_objects["INJ"].colliding_outputs == set()
 
 
 @pytest.mark.parametrize("name", ["CLA-S01-SCR", "SCR_WITH_UNDERSCORE", "X"])

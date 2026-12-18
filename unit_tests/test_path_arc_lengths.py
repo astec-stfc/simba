@@ -4,11 +4,11 @@ import warnings
 
 import pytest
 
-import simba.Framework as sfw
+import simba.framework as sfw
 from laura import LAURA
 from laura.models.element import Quadrupole
 from laura.models.magnetic import brho
-from simba.Framework_objects import frameworkLattice
+from simba.framework_objects import FrameworkLattice
 
 P1, P2 = 100e6, 200e6
 
@@ -46,7 +46,7 @@ def machine(layout):
 def framework(layout, tmp_path):
     fw = sfw.Framework(directory=str(tmp_path))
     fw.machine = machine(layout)
-    fw.elementObjects = dict(fw.machine.elements)
+    fw.element_objects = dict(fw.machine.elements)
     return fw
 
 
@@ -76,8 +76,8 @@ def test_modifying_a_multipass_element_warns_with_its_passes_but_applies(tmp_pat
     """Warns rather than refusing: one power supply is usually the point."""
     fw = framework(ERL, tmp_path)
     with pytest.warns(UserWarning, match="LIN_Q#1, LIN_Q#2.*applies to every pass"):
-        fw.modifyElement("LIN_Q", "machine_area", "B")
-    assert fw.elementObjects["LIN_Q"].machine_area == "B"
+        fw.modify_element("LIN_Q", "machine_area", "B")
+    assert fw.element_objects["LIN_Q"].machine_area == "B"
 
 
 # Building a Framework warns about simcodes, so these filter only the change.
@@ -87,24 +87,24 @@ def test_an_element_entered_once_does_not_warn(tmp_path):
     fw = framework(ERL, tmp_path)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        fw.modifyElement("ARC_Q", "machine_area", "B")
+        fw.modify_element("ARC_Q", "machine_area", "B")
 
 
 def test_a_single_pass_machine_never_warns(tmp_path):
     fw = framework(["INJ", "LINAC", "ARC", "DUMP"], tmp_path)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        fw.modifyElement("LIN_Q", "machine_area", "B")
+        fw.modify_element("LIN_Q", "machine_area", "B")
 
 
 def test_no_machine_never_warns(tmp_path):
     fw = sfw.Framework(directory=str(tmp_path))
-    fw.elementObjects = {
+    fw.element_objects = {
         "Q1": Quadrupole(name="Q1", hardware_class="Magnet", machine_area="A")
     }
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        fw.modifyElement("Q1", "machine_area", "B")
+        fw.modify_element("Q1", "machine_area", "B")
 
 
 # GPT takes `Brho * k1`, with `k` resolved at the pass's stated momentum, so a
@@ -119,7 +119,7 @@ class FakeLine:
         self.start = start
         self.objectname = name
 
-    check_pass_rigidity = frameworkLattice.check_pass_rigidity
+    check_pass_rigidity = FrameworkLattice.check_pass_rigidity
 
 
 def line(layout, start):

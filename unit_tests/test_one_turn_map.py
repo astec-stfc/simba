@@ -3,15 +3,15 @@
 import numpy as np
 import pytest
 
-from simba.Codes.ASTRA.ASTRA import astraLattice
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.Elegant.Elegant import elegantLattice
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
+from simba.codes.astra.astra import AstraLattice
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.elegant.elegant import ElegantLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
 
-RING_CODES = [elegantLattice, xsuiteLattice, ocelotLattice, bmadLattice, madxLattice]
+RING_CODES = [ElegantLattice, XsuiteLattice, OcelotLattice, BmadLattice, MadxLattice]
 
 
 def drift_map(length=2.0):
@@ -47,26 +47,26 @@ class FakeLine:
     def read_one_turn_map(self):
         return self._matrix
 
-    periodic = frameworkLattice.periodic
-    check_one_turn_map = frameworkLattice.check_one_turn_map
-    postProcess = frameworkLattice.postProcess
+    periodic = FrameworkLattice.periodic
+    check_one_turn_map = FrameworkLattice.check_one_turn_map
+    post_process = FrameworkLattice.post_process
 
 
 def test_a_periodic_line_reads_its_map():
     line = FakeLine(drift_map())
-    line.postProcess()
+    line.post_process()
     assert line.one_turn_map is not None
 
 
 def test_an_open_line_reads_nothing():
     line = FakeLine(drift_map(), periodic=False)
-    line.postProcess()
+    line.post_process()
     assert line.one_turn_map is None
 
 
 def test_a_code_that_cannot_match_reads_nothing():
     line = FakeLine(drift_map(), supports=False)
-    line.postProcess()
+    line.post_process()
     assert line.one_turn_map is None
 
 
@@ -74,7 +74,7 @@ def test_a_code_that_cannot_match_reads_nothing():
 def test_a_code_with_no_map_to_give_is_not_an_error():
     """elegant writes no matrix file when LSC is on."""
     line = FakeLine(None)
-    line.postProcess()
+    line.post_process()
     assert line.one_turn_map is None
 
 
@@ -84,7 +84,7 @@ def test_a_code_with_no_map_to_give_is_not_an_error():
 
 @pytest.mark.filterwarnings("error")
 def test_a_symplectic_map_is_silent():
-    FakeLine(drift_map()).postProcess()
+    FakeLine(drift_map()).post_process()
 
 
 def test_a_damped_map_warns():
@@ -92,24 +92,24 @@ def test_a_damped_map_warns():
     matrix = drift_map()
     matrix[1, 1] = 0.5
     with pytest.warns(UserWarning, match="determinant"):
-        FakeLine(matrix).postProcess()
+        FakeLine(matrix).post_process()
 
 
 def test_an_empty_map_warns_what_is_untrustworthy():
     """The failure is a plausible wrong tune, so the warning names what not to believe."""
     with pytest.warns(UserWarning, match="determinant.*tune, beta, momentum compaction"):
-        FakeLine(np.zeros((6, 6))).postProcess()
+        FakeLine(np.zeros((6, 6))).post_process()
 
 
 def test_a_wrong_shaped_map_warns_about_its_shape():
     with pytest.warns(UserWarning, match="not 6x6"):
-        FakeLine(np.eye(4)).postProcess()
+        FakeLine(np.eye(4)).post_process()
 
 
 @pytest.mark.filterwarnings("error")
 def test_a_transposed_symplectic_map_still_passes():
     """det is necessary, not sufficient, which is why codes are compared to each other."""
-    FakeLine(drift_map().T).postProcess()
+    FakeLine(drift_map().T).post_process()
 
 
 @pytest.mark.parametrize("cls", RING_CODES, ids=lambda c: c.__name__)
@@ -124,11 +124,11 @@ def test_the_codes_do_not_all_agree():
 
 
 def test_a_code_that_cannot_do_rings_declares_nothing():
-    assert astraLattice.otm_convention == ""
+    assert AstraLattice.otm_convention == ""
 
 
 def test_the_base_class_has_no_map():
-    assert frameworkLattice.read_one_turn_map(frameworkLattice) is None
+    assert FrameworkLattice.read_one_turn_map(FrameworkLattice) is None
 
 
 class FakeMadx:
@@ -137,7 +137,7 @@ class FakeMadx:
     def __init__(self, maps):
         self.sector_maps = maps
 
-    read_one_turn_map = madxLattice.read_one_turn_map
+    read_one_turn_map = MadxLattice.read_one_turn_map
 
 
 def test_madx_with_no_sector_maps_gives_nothing():

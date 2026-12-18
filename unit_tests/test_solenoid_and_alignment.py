@@ -7,10 +7,10 @@ import shutil
 import numpy as np
 import pytest
 
-import simba.Framework as fw
+import simba.framework as fw
 from helpers import fodo_machine, fodo_quads, read_beam, skip_missing
 from laura.models.element import Dipole, MatrixTransform, Quadrupole, Sextupole, Solenoid
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.generators import FrameworkGenerator
 
 
 def solenoid():
@@ -50,7 +50,7 @@ def misaligned_bend(error):
 def seed_beam(tmp_path_factory):
     directory = tmp_path_factory.mktemp("seed")
     np.random.seed(0)  # one beam every run: the codes' differences depend on it (see the solenoid test)
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -80,7 +80,7 @@ def track(tmp_path, code, middle, seed_beam):
     framework = fw.Framework(
         machine=machine, directory=str(tmp_path), clean=True, verbose=False
     )
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     framework.track()
     beam = read_beam(framework.subdirectory, "M3")
@@ -174,10 +174,10 @@ def madx_ring_optics(tmp_path, slices, seed_beam, code="madx",
     framework = fw.Framework(
         machine=machine, directory=str(tmp_path), clean=True, verbose=False
     )
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     framework.track()
-    ring = framework.latticeObjects["FODO"]
+    ring = framework.lattice_objects["FODO"]
     return ring.read_optics_summary(), ring.read_closed_orbit()
 
 
@@ -242,10 +242,10 @@ def test_xsuite_finds_the_closed_orbit_of_a_misaligned_ring_without_rf(tmp_path,
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     framework.track()
-    ring = framework.latticeObjects["FODO"]
+    ring = framework.lattice_objects["FODO"]
 
     orbit = ring.read_closed_orbit()
     assert abs(orbit[0]) > 1e-5, "the error must move the orbit"

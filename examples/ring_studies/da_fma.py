@@ -9,7 +9,7 @@ then each code asked for scans the same starting amplitudes:
   where ``D = log10|dQ|`` is the tune drift between the two halves of the run;
 * ``dynamic_aperture_boundary()`` gives the last survivor on each ray.
 
-The results are drawn with :mod:`simba.Modules.plotting.ring`. Run it as::
+The results are drawn with :mod:`simba.modules.plotting.ring`. Run it as::
 
     python da_fma.py                 # Ocelot
     python da_fma.py ocelot xsuite elegant madx
@@ -29,12 +29,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-import simba.Framework as fw
+import simba.framework as fw
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Marker, Quadrupole, Sextupole
-from simba.Codes.Generators import frameworkGenerator
-from simba.Modules.plotting.ring import (
+from simba.codes.generators import FrameworkGenerator
+from simba.modules.plotting.ring import (
     plot_amplitude_map,
     plot_dynamic_aperture,
     plot_frequency_map,
@@ -103,9 +103,9 @@ def scan(code, directory):
     settings.section = section
     settings.element_list = str(directory / "lattice")
     framework = fw.Framework(machine=machine, directory=str(directory), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     # the scan tracks its own grid, but setting a line up still reads a beam
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": framework.subdirectory},
         filename="START.openpmd.hdf5", initial_momentum=1e9, number_of_particles=16,
         sigma_x=1e-5, sigma_px=1e3, sigma_y=1e-5, sigma_py=1e3,
@@ -113,7 +113,7 @@ def scan(code, directory):
     ).write()
 
     ring = framework["RING"]
-    ring.preProcess()
+    ring.pre_process()
     ring.write()
     # a scan that fails warns and returns [] -- read the warnings
     aperture = ring.run_dynamic_aperture()

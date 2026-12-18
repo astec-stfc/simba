@@ -8,17 +8,17 @@ import numpy as np
 import pytest
 from scipy.constants import c
 
-import simba.Framework as fw
+import simba.framework as fw
 from helpers import fodo_machine, read_beam, skip_missing, use_local_bmad
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.Elegant.Elegant import elegantLattice
-from simba.Codes.Generators import frameworkGenerator
-from simba.Codes.ImpactX.ImpactX import impactxLattice
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
-from simba.Modules.EnergyRamp import rf_phase_slip, wrap_phase
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.elegant.elegant import ElegantLattice
+from simba.codes.generators import FrameworkGenerator
+from simba.codes.impactx.impactx import ImpactXLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
+from simba.modules.energy_ramp import rf_phase_slip, wrap_phase
 
 ELECTRON = 510998.95
 TURNS = 10
@@ -81,12 +81,12 @@ def test_a_phase_wraps_into_one_turn():
 @pytest.mark.parametrize(
     "cls,native",
     [
-        (elegantLattice, "fixed"),
-        (xsuiteLattice, "synchronous"),
-        (madxLattice, "synchronous"),
-        (ocelotLattice, "synchronous"),
-        (impactxLattice, "synchronous"),
-        (bmadLattice, "fixed"),
+        (ElegantLattice, "fixed"),
+        (XsuiteLattice, "synchronous"),
+        (MadxLattice, "synchronous"),
+        (OcelotLattice, "synchronous"),
+        (ImpactXLattice, "synchronous"),
+        (BmadLattice, "fixed"),
     ],
     ids=lambda c: getattr(c, "__name__", str(c)),
 )
@@ -119,27 +119,27 @@ class FakeLine:
         self.elements = {"CAV": FakeCavity(frequency)}
         self.pass_length = RING
 
-    def getSValues(self, as_dict=False, at_entrance=False):
+    def get_s_values(self, as_dict=False, at_entrance=False):
         return {"CAV": 4.0 if at_entrance else 4.2}
 
-    turns = frameworkLattice.turns
-    nsuperperiods = frameworkLattice.nsuperperiods
-    passes_per_turn = frameworkLattice.passes_per_turn
-    ramp = frameworkLattice.ramp
-    ramped = frameworkLattice.ramped
-    rest_energy = frameworkLattice.rest_energy
+    turns = FrameworkLattice.turns
+    nsuperperiods = FrameworkLattice.nsuperperiods
+    passes_per_turn = FrameworkLattice.passes_per_turn
+    ramp = FrameworkLattice.ramp
+    ramped = FrameworkLattice.ramped
+    rest_energy = FrameworkLattice.rest_energy
     _input_reference = None
-    _input_mean = frameworkLattice._input_mean
+    _input_mean = FrameworkLattice._input_mean
     design_p0c = None
-    reference_p0c = frameworkLattice.reference_p0c
-    rf_mode = frameworkLattice.rf_mode
-    pass_p0c = frameworkLattice.pass_p0c
-    pass_beta0 = frameworkLattice.pass_beta0
-    accelerating_cavities = frameworkLattice.accelerating_cavities
-    live_cavities = frameworkLattice.live_cavities
-    cavity_voltage = staticmethod(frameworkLattice.cavity_voltage)
-    rf_phase_corrections = frameworkLattice.rf_phase_corrections
-    native_rf_slip = frameworkLattice.native_rf_slip
+    reference_p0c = FrameworkLattice.reference_p0c
+    rf_mode = FrameworkLattice.rf_mode
+    pass_p0c = FrameworkLattice.pass_p0c
+    pass_beta0 = FrameworkLattice.pass_beta0
+    accelerating_cavities = FrameworkLattice.accelerating_cavities
+    live_cavities = FrameworkLattice.live_cavities
+    cavity_voltage = staticmethod(FrameworkLattice.cavity_voltage)
+    rf_phase_corrections = FrameworkLattice.rf_phase_corrections
+    native_rf_slip = FrameworkLattice.native_rf_slip
 
 
 def test_follow_is_the_default():
@@ -205,7 +205,7 @@ def test_a_code_that_cannot_move_its_rf_warns():
 def seed_beam(tmp_path_factory):
     """Generated once: ``frameworkGenerator`` is unseeded."""
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-5, sigma_px=1e2, sigma_y=1e-5, sigma_py=1e2,
@@ -243,7 +243,7 @@ def _track(tmp_path, code, tracking, seed_beam, frequency=HARMONIC):
     settings.section = {"sections": {"FODO": section["sections"]["FODO"]}}
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     if code == "bmad":
         use_local_bmad(framework)
@@ -339,10 +339,10 @@ class PhaseLine:
     def set_cavity_phase(self, name, phase):
         self.phases[name] = phase
 
-    begin_rf_phases = frameworkLattice.begin_rf_phases
-    apply_rf_phases = frameworkLattice.apply_rf_phases
-    rf_phase_shifts = frameworkLattice.rf_phase_shifts
-    end_turns = frameworkLattice.end_turns
+    begin_rf_phases = FrameworkLattice.begin_rf_phases
+    apply_rf_phases = FrameworkLattice.apply_rf_phases
+    rf_phase_shifts = FrameworkLattice.rf_phase_shifts
+    end_turns = FrameworkLattice.end_turns
 
 
 def test_a_phase_is_moved_in_the_codes_own_sign_and_units():
@@ -388,7 +388,7 @@ def test_a_cavity_the_code_never_has_is_named_once():
 
 @pytest.mark.parametrize(
     "cls, per_radian",
-    [(madxLattice, 1 / (2 * np.pi)), (bmadLattice, 1 / (2 * np.pi)), (elegantLattice, 180 / np.pi)],
+    [(MadxLattice, 1 / (2 * np.pi)), (BmadLattice, 1 / (2 * np.pi)), (ElegantLattice, 180 / np.pi)],
     ids=["madx", "bmad", "elegant"],
 )
 def test_each_code_says_its_own_units(cls, per_radian):

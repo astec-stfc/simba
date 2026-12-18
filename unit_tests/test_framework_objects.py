@@ -4,13 +4,13 @@ import warnings
 
 import pytest
 from laura.models.element import (
-    Combined_Corrector, Dipole, Horizontal_Corrector, PhysicalBaseElement, Quadrupole, RFCavity,
+    CombinedCorrector, Dipole, HorizontalCorrector, PhysicalBaseElement, Quadrupole, RFCavity,
 )
 from laura.models.physical import PhysicalElement
 from laura.translator.utils.fields import FieldMap
 
-from simba.Framework_objects import frameworkGroup, frameworkLattice, r56_group
-from simba.FrameworkHelperFunctions import convert_numpy_types, convert_outputs
+from simba.framework_objects import FrameworkGroup, FrameworkLattice, R56Group
+from simba.framework_helper_functions import convert_numpy_types, convert_outputs
 
 
 def _element(z, length):
@@ -23,23 +23,23 @@ def _element(z, length):
 def test_end_from_zstop():
     latt = types.SimpleNamespace(
         file_block={"output": {"zstop": 2.0}},
-        elementObjects={"A": _element(0.0, 1.0), "B": _element(1.0, 1.0), "C": _element(2.0, 1.0)},
+        element_objects={"A": _element(0.0, 1.0), "B": _element(1.0, 1.0), "C": _element(2.0, 1.0)},
     )
-    assert frameworkLattice.end.fget(latt) == "B"
+    assert FrameworkLattice.end.fget(latt) == "B"
 
 
 def test_lattice_repr_is_a_string():
     latt = types.SimpleNamespace(name="L", elements={"A": None, "B": None})
-    latt.__str__ = lambda: frameworkLattice.__str__(latt)
-    assert frameworkLattice.__repr__(latt) == "L = (A, B, )"
+    latt.__str__ = lambda: FrameworkLattice.__str__(latt)
+    assert FrameworkLattice.__repr__(latt) == "L = (A, B, )"
 
 
 def test_lattice_set_element_type():
     q1 = Quadrupole(name="Q1", hardware_class="Magnet", machine_area="A")
     d1 = Dipole(name="D1", hardware_class="Magnet", machine_area="A")
-    frameworkLattice.setElementType(types.SimpleNamespace(getElementType=lambda typ: [q1]), "quadrupole", "virtual_name", ["V"])
+    FrameworkLattice.set_element_type(types.SimpleNamespace(get_element_type=lambda typ: [q1]), "quadrupole", "virtual_name", ["V"])
     assert q1.virtual_name == "V"
-    frameworkLattice.setElementType(types.SimpleNamespace(getElementType=lambda typ: [d1]), "dipole", "angle", [0.1])
+    FrameworkLattice.set_element_type(types.SimpleNamespace(get_element_type=lambda typ: [d1]), "dipole", "angle", [0.1])
     assert d1.magnetic.multipoles.K0L.normal == pytest.approx(0.1)
 
 
@@ -47,21 +47,21 @@ def test_wakefields_and_cavity_wakefields_skips_cavities_without_wakes():
     with_wake = RFCavity(name="C1", hardware_class="RF", machine_area="A")
     with_wake.simulation.wakefield_definition = "wake.sdds"
     without = RFCavity(name="C2", hardware_class="RF", machine_area="A")
-    latt = types.SimpleNamespace(cavities=[with_wake, without], getElementType=lambda typ: [])
-    assert frameworkLattice.wakefields_and_cavity_wakefields.fget(latt) == [with_wake]
+    latt = types.SimpleNamespace(cavities=[with_wake, without], get_element_type=lambda typ: [])
+    assert FrameworkLattice.wakefields_and_cavity_wakefields.fget(latt) == [with_wake]
 
 
 def test_type_properties_match_laura_hardware_types():
     elements = {
         "C1": RFCavity(name="C1", hardware_class="RF", machine_area="A"),
-        "H1": Horizontal_Corrector(name="H1", machine_area="A"),
-        "K1": Combined_Corrector(name="K1", machine_area="A"),
+        "H1": HorizontalCorrector(name="H1", machine_area="A"),
+        "K1": CombinedCorrector(name="K1", machine_area="A"),
         "Q1": Quadrupole(name="Q1", hardware_class="Magnet", machine_area="A"),
     }
     latt = types.SimpleNamespace(elements=elements)
-    latt.getElementType = types.MethodType(frameworkLattice.getElementType, latt)
-    assert [e.name for e in frameworkLattice.cavities.fget(latt)] == ["C1"]
-    assert sorted(e.name for e in frameworkLattice.kickers.fget(latt)) == ["H1", "K1"]
+    latt.get_element_type = types.MethodType(FrameworkLattice.get_element_type, latt)
+    assert [e.name for e in FrameworkLattice.cavities.fget(latt)] == ["C1"]
+    assert sorted(e.name for e in FrameworkLattice.kickers.fget(latt)) == ["H1", "K1"]
 
 
 def test_convert_numpy_types_dumps_laura_fieldmap():
@@ -70,21 +70,21 @@ def test_convert_numpy_types_dumps_laura_fieldmap():
 
 def _framework(*names):
     elements = {n: Quadrupole(name=n, hardware_class="Magnet", machine_area="A") for n in names}
-    return types.SimpleNamespace(elementObjects=elements, groupObjects={})
+    return types.SimpleNamespace(element_objects=elements, group_objects={})
 
 
 def test_group_get_parameter_prefers_group_attribute():
-    group = frameworkGroup("G", _framework("Q1"), "element_group", ["Q1"])
+    group = FrameworkGroup("G", _framework("Q1"), "element_group", ["Q1"])
     group.custom = 5
-    assert group.get_Parameter("custom") == 5
-    assert group.get_Parameter("machine_area") == "A"
+    assert group.get_parameter("custom") == 5
+    assert group.get_parameter("machine_area") == "A"
 
 
 def test_r56_group_update_elements_with_a_list():
     fw = _framework("Q1", "Q2", "Q3")
-    group = r56_group("R", fw, "r56_group", ["Q1", ["Q2", "Q3"]], ratios=[], keys=[])
-    group.updateElements(["Q2", "Q3"], "virtual_name", "V")
-    assert [fw.elementObjects[n].virtual_name for n in ("Q1", "Q2", "Q3")] == ["", "V", "V"]
+    group = R56Group("R", fw, "r56_group", ["Q1", ["Q2", "Q3"]], ratios=[], keys=[])
+    group.update_elements(["Q2", "Q3"], "virtual_name", "V")
+    assert [fw.element_objects[n].virtual_name for n in ("Q1", "Q2", "Q3")] == ["", "V", "V"]
 
 
 @pytest.mark.parametrize("workers", [1, 3])
@@ -103,7 +103,7 @@ def test_convert_outputs_runs_torch_after_the_parent_started_torch_s_threads():
     import sys
     script = (
         "import torch\n"
-        "from simba.FrameworkHelperFunctions import convert_outputs\n"
+        "from simba.framework_helper_functions import convert_outputs\n"
         "torch.rand(4_000_000, dtype=torch.float64).sqrt().sum()\n"
         "convert_outputs(lambda i: torch.rand(4_000_000, dtype=torch.float64).sqrt().sum(), range(6), workers=3)\n"
     )

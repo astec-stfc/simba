@@ -7,7 +7,7 @@ from functools import cache
 import numpy as np
 import pytest
 
-from simba.Framework_objects import frameworkLattice
+from simba.framework_objects import FrameworkLattice
 
 NCELL = 8
 QUAD_L, QUAD_K1, BEND_L, DRIFT_L = 0.3, 1.2, 1.0, 0.5
@@ -117,14 +117,14 @@ class FakeRing:
         self.optics_summary = None
         self.closed_orbit = orbit
         self.elements = {}
-        self.global_parameters = {"beam": type("B", (), {"BetaGamma": 1957.0})()}
+        self.global_parameters = {"beam": type("B", (), {"beta_gamma": 1957.0})()}
 
-    one_turn_map_canonical = frameworkLattice.one_turn_map_canonical
-    ring_parameters = frameworkLattice.ring_parameters
+    one_turn_map_canonical = FrameworkLattice.one_turn_map_canonical
+    ring_parameters = FrameworkLattice.ring_parameters
 
 
 def test_the_base_class_has_no_closed_orbit():
-    assert frameworkLattice.read_closed_orbit(frameworkLattice) is None
+    assert FrameworkLattice.read_closed_orbit(FrameworkLattice) is None
 
 
 def test_no_orbit_means_no_orbit_keys():

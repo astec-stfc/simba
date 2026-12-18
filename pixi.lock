@@ -7820,6 +7820,8 @@ packages:
   - rf-track ; extra == 'rftrack'
   - pytest ; extra == 'test'
   - pytest-cov ; extra == 'test'
+  - ruff>=0.6 ; extra == 'lint'
+  - libcst>=1.4 ; extra == 'lint'
   - sphinx>=8 ; extra == 'docs'
   - sphinx-rtd-theme ; extra == 'docs'
   - myst-nb ; extra == 'docs'

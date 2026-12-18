@@ -6,13 +6,13 @@ import warnings
 
 import pytest
 
-import simba.Modules.Beams as rbf
+import simba.modules.beams as rbf
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Dipole, Drift, Marker, Quadrupole, RFCavity
 from laura.models.element_list import MachineModel
-from simba.Framework_objects import frameworkLattice
-from simba.Codes.Executables import resolve_on_path
+from simba.framework_objects import FrameworkLattice
+from simba.codes.executables import resolve_on_path
 
 ELEGANT = shutil.which("elegant")
 # a local Bmad build if there is one, else the environment's own (conda-forge bmad); tests skip if neither exists
@@ -118,7 +118,7 @@ def fodo_machine(tmp_path, cavity=False, closed=False, cavity_length=0.0, middle
 
 def read_beam(subdir, name, turn=None):
     """``name``'s beam in ``subdir``, on ``turn`` if given."""
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(
         beam, os.path.join(subdir, f"{name}.openpmd.hdf5"), turn=turn
     )
@@ -155,8 +155,8 @@ class BentLine:
                 section={"sections": {"RING": order}},
                 layout={"layouts": {"M": ["RING"]}, "default_layout": "M"},
             )
-        self.startObject = model[order[0]]
-        self.endObject = model[order[-1]]
+        self.start_object = model[order[0]]
+        self.end_object = model[order[-1]]
         self.elements = {name: model[name] for name in order}
         self.file_block = {"tracking": {"turns": 1000, **tracking}}
         self.objectname = "RING"
@@ -165,13 +165,13 @@ class BentLine:
     def _machine_geometry(self):
         """No layout behind this stub, so not closed unless ``periodic`` says."""
 
-    turns = frameworkLattice.turns
-    periodic = frameworkLattice.periodic
-    closed_geometry = frameworkLattice.closed_geometry
-    nsuperperiods = frameworkLattice.nsuperperiods
-    net_bend_angle = frameworkLattice.net_bend_angle
-    check_turns_closed = frameworkLattice.check_turns_closed
-    check_superperiods_close = frameworkLattice.check_superperiods_close
+    turns = FrameworkLattice.turns
+    periodic = FrameworkLattice.periodic
+    closed_geometry = FrameworkLattice.closed_geometry
+    nsuperperiods = FrameworkLattice.nsuperperiods
+    net_bend_angle = FrameworkLattice.net_bend_angle
+    check_turns_closed = FrameworkLattice.check_turns_closed
+    check_superperiods_close = FrameworkLattice.check_superperiods_close
 
 
 def xtrack_sector(copies=1):

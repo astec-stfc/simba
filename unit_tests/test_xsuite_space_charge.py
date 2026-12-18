@@ -11,15 +11,15 @@ import pytest
 
 pytest.importorskip("xfields")
 
-import simba.Framework as fw
-import simba.Modules.Beams as rbf
+import simba.framework as fw
+import simba.modules.beams as rbf
 from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Collimator, Dipole, Marker, Quadrupole
 from scipy.constants import c
 from simba import exceptions
-from simba.Codes.Generators import frameworkGenerator
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
+from simba.codes.generators import FrameworkGenerator
+from simba.codes.xsuite.xsuite import XsuiteLattice
 from helpers import fodo_machine, fodo_quads
 
 LENGTH = 2.0
@@ -59,7 +59,7 @@ def _beam(directory, charge, particles, sigma_p=1):
     """Round, and cold unless given a transverse momentum spread ``sigma_p`` [eV/c].
     Generated once per module: ``frameworkGenerator`` is unseeded, so both arms
     of a comparison must be handed the same file."""
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="START.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-3, sigma_px=sigma_p, sigma_y=1e-3, sigma_py=sigma_p,
@@ -109,7 +109,7 @@ def _framework(tmp_path, beam, code="xsuite", mode="3d", tracking=None, quadrupo
     framework = fw.Framework(
         machine=machine, directory=str(tmp_path / "run"), clean=True, verbose=False
     )
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(beam, os.path.join(framework.subdirectory, "START.openpmd.hdf5"))
     return framework
 
@@ -122,7 +122,7 @@ def _track(framework):
 
 
 def _read(path):
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, path)
     return beam
 
@@ -136,18 +136,18 @@ def _growth(beam, out):
 )
 def test_the_mode_is_read_as_ocelot_reads_it(mode, on):
     line = SimpleNamespace(
-        file_block={"charge": {"space_charge_mode": mode}}, globalSettings={}, trackBeam=True,
-        space_charge_modes_off=xsuiteLattice.space_charge_modes_off,
+        file_block={"charge": {"space_charge_mode": mode}}, global_settings={}, track_beam=True,
+        space_charge_modes_off=XsuiteLattice.space_charge_modes_off,
     )
-    line.space_charge_mode = xsuiteLattice.space_charge_mode.fget(line)
-    assert xsuiteLattice.space_charge.fget(line) is on
+    line.space_charge_mode = XsuiteLattice.space_charge_mode.fget(line)
+    assert XsuiteLattice.space_charge.fget(line) is on
 
 
 def test_no_charge_block_is_no_space_charge():
     line = SimpleNamespace(
-        file_block={}, globalSettings={}, space_charge_modes_off=xsuiteLattice.space_charge_modes_off,
+        file_block={}, global_settings={}, space_charge_modes_off=XsuiteLattice.space_charge_modes_off,
     )
-    assert xsuiteLattice.space_charge_mode.fget(line) == ""
+    assert XsuiteLattice.space_charge_mode.fget(line) == ""
 
 
 @pytest.mark.parametrize("mode, warns", [("2d", True), ("3D", False), ("False", False)])
@@ -156,7 +156,7 @@ def test_a_mode_xsuite_has_no_model_for_is_warned_about(mode, warns, tmp_path, f
     line = _framework(tmp_path, faint, mode=mode)["D"]
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        line.preProcess()
+        line.pre_process()
     said = any(isinstance(w.message, exceptions.SpaceChargeModeWarning) for w in caught)
     assert said is warns
 
@@ -238,7 +238,7 @@ def _grid_and_particles():
     import xtrack as xt
 
     solver = SimpleNamespace(pic_solver="FFTSolver3D")
-    kick = _space_charge_kick(xsuiteLattice._space_charge_fftplan(solver, 8))
+    kick = _space_charge_kick(XsuiteLattice._space_charge_fftplan(solver, 8))
     line = SimpleNamespace(line=SimpleNamespace(elements=[kick]), objectname="D")
     particles = xt.Particles(
         p0c=5e6, mass0=xt.ELECTRON_MASS_EV, x=[0.0, 0.0, 5e-3], y=[0, 0, 0], zeta=[0, 0, 0]
@@ -250,14 +250,14 @@ def test_a_beam_that_outgrows_its_grid_is_warned_about():
     """Grids are sized on the first pass, and a particle outside feels no field."""
     line, particles = _grid_and_particles()
     with pytest.warns(exceptions.SpaceChargeOffGridWarning, match="33%"):
-        xsuiteLattice.check_space_charge_grids(line, particles)
+        XsuiteLattice.check_space_charge_grids(line, particles)
 
 
 @pytest.mark.filterwarnings("error")
 def test_a_lost_particle_outside_the_grid_is_not_counted():
     line, particles = _grid_and_particles()
     particles.state[2] = -1
-    xsuiteLattice.check_space_charge_grids(line, particles)
+    XsuiteLattice.check_space_charge_grids(line, particles)
 
 
 @pytest.mark.parametrize(
@@ -265,12 +265,12 @@ def test_a_lost_particle_outside_the_grid_is_not_counted():
 )
 def test_the_resize_setting(value, on):
     line = SimpleNamespace(file_block={"charge": {"space_charge_resize": value}})
-    assert xsuiteLattice.space_charge_resize.fget(line) is on
+    assert XsuiteLattice.space_charge_resize.fget(line) is on
 
 
 def test_the_grids_are_not_resized_unless_asked():
     line = SimpleNamespace(file_block={"charge": {"space_charge_mode": "3d"}})
-    assert xsuiteLattice.space_charge_resize.fget(line) is False
+    assert XsuiteLattice.space_charge_resize.fget(line) is False
 
 
 @pytest.fixture(scope="module")
@@ -331,7 +331,7 @@ def _ring(tmp_path, beam, charge, closed=True, middle=None, cavity=False):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path / "run"), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

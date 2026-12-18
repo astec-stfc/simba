@@ -2,7 +2,7 @@
 
 import pytest
 
-from simba.Codes.Bmad.Bmad import bmadLattice
+from simba.codes.bmad.bmad import BmadLattice
 from test_path_arc_lengths import ERL, machine
 
 
@@ -15,9 +15,9 @@ class Line:
         self.start, self.end = start, end
         self.objectname = "ERL"
 
-    native_multipass = bmadLattice.native_multipass
-    _native_multipass_lattice = bmadLattice._native_multipass_lattice
-    _tao_name = bmadLattice._tao_name
+    native_multipass = BmadLattice.native_multipass
+    _native_multipass_lattice = BmadLattice._native_multipass_lattice
+    _tao_name = BmadLattice._tao_name
 
 
 def test_one_pass_of_a_shared_element_is_its_slave():
@@ -47,5 +47,5 @@ class Tao:
 
 
 def test_a_multipass_slave_is_read_where_it_is_not_at_its_last_sibling():
-    stub = type("Stub", (), {"tao": Tao(), "_exit_location": bmadLattice._exit_location})()
+    stub = type("Stub", (), {"tao": Tao(), "_exit_location": BmadLattice._exit_location})()
     assert stub._exit_location("LIN_Q\\1") == "LIN_Q\\1"

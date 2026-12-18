@@ -5,7 +5,7 @@ import pytest
 
 sdds = pytest.importorskip("sdds")
 
-from simba.Modules.SDDSFile import SDDS_Types, SDDSFile  # noqa: E402
+from simba.modules.sdds_file import SddsTypes, SDDSFile  # noqa: E402
 
 
 def test_a_busy_index_falls_back_to_a_free_one(tmp_path):
@@ -14,7 +14,7 @@ def test_a_busy_index_falls_back_to_a_free_one(tmp_path):
     reference-particle trajectory came back empty that way."""
     path = str(tmp_path / "x.sdds")
     written = SDDSFile(index=1)
-    written.add_columns(["x"], [np.array([1.5, 2.5])], [SDDS_Types.SDDS_DOUBLE], ["m"], [""])
+    written.add_columns(["x"], [np.array([1.5, 2.5])], [SddsTypes.SDDS_DOUBLE], ["m"], [""])
     written.write_file(path)  # and `written` keeps index 1 busy
 
     read = SDDSFile(index=1)
@@ -23,7 +23,7 @@ def test_a_busy_index_falls_back_to_a_free_one(tmp_path):
 
 
 def test_column_and_parameter_keep_metadata(tmp_path):
-    from simba.Modules.SDDSFile import SDDSColumn, SDDSParameter
+    from simba.modules.sdds_file import SDDSColumn, SDDSParameter
 
     for cls in (SDDSColumn, SDDSParameter):
         obj = cls(name="x", data=1.0, formatstring="%g", fieldlength=8, description="d")

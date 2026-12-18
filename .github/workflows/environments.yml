@@ -13,8 +13,8 @@ on:
       - pixi.lock
       - pyproject.toml
       - simba/Executables.yaml
-      - simba/Codes/Executables.py
-      - simba/Codes/fetch_codes.py
+      - simba/codes/executables.py
+      - simba/codes/fetch_codes.py
       - .github/workflows/environments.yml
   schedule:
     - cron: "0 4 * * *"

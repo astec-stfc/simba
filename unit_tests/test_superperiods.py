@@ -7,12 +7,12 @@ import warnings
 import pytest
 
 from helpers import BentLine, xtrack_sector
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
 
-CAN = [ocelotLattice, madxLattice, xsuiteLattice]
+CAN = [OcelotLattice, MadxLattice, XsuiteLattice]
 
 
 class FakeLine:
@@ -24,10 +24,10 @@ class FakeLine:
         self.objectname = "RING"
         self.supports_nsuperperiods = supports
 
-    nsuperperiods = frameworkLattice.nsuperperiods
-    passes_per_turn = frameworkLattice.passes_per_turn
-    check_nsuperperiods_supported = frameworkLattice.check_nsuperperiods_supported
-    codes_that_can = frameworkLattice.codes_that_can
+    nsuperperiods = FrameworkLattice.nsuperperiods
+    passes_per_turn = FrameworkLattice.passes_per_turn
+    check_nsuperperiods_supported = FrameworkLattice.check_nsuperperiods_supported
+    codes_that_can = FrameworkLattice.codes_that_can
 
 
 def test_no_setting_means_one_pass_per_turn():
@@ -114,7 +114,7 @@ def test_one_superperiod_is_silent_everywhere():
 def test_it_is_checked_during_preprocessing():
     import inspect
 
-    source = inspect.getsource(frameworkLattice.preProcess)
+    source = inspect.getsource(FrameworkLattice.pre_process)
     assert "check_nsuperperiods_supported()" in source
 
 
@@ -164,10 +164,10 @@ class PeriodLine:
         self.machine = _Machine(length)
         self.global_parameters = {"beam": _Beam()}
 
-    nsuperperiods = frameworkLattice.nsuperperiods
-    passes_per_turn = frameworkLattice.passes_per_turn
-    pass_length = frameworkLattice.pass_length
-    revolution_period = frameworkLattice.revolution_period
+    nsuperperiods = FrameworkLattice.nsuperperiods
+    passes_per_turn = FrameworkLattice.passes_per_turn
+    pass_length = FrameworkLattice.pass_length
+    revolution_period = FrameworkLattice.revolution_period
 
 
 class _Machine:
@@ -182,7 +182,7 @@ class _Beam:
     """Ultra-relativistic enough that beta0 is 1 to the test's tolerance."""
 
     gamma = 1000.0
-    BetaGamma = math.sqrt(1000.0**2 - 1)
+    beta_gamma = math.sqrt(1000.0**2 - 1)
 
 
 def test_the_period_is_the_sector_crossing_time_by_default():
@@ -218,7 +218,7 @@ def test_ocelot_hands_the_count_to_track_nturns():
         return track_list
 
     class FakeOcelot:
-        _track_nturns = ocelotLattice._track_nturns
+        _track_nturns = OcelotLattice._track_nturns
         # a real lattice: the call is made inside `lattice_pass`, which reads it
         lat_obj = MagneticLattice([OcelotDrift(l=1.0)])
         turns, nsuperperiods = 7, 4
@@ -252,10 +252,10 @@ class TurnLine:
     def apply_programs(self, turn):
         self.calls.append(("programs", turn))
 
-    run_turns = frameworkLattice.run_turns
-    end_turns = frameworkLattice.end_turns
-    pass_index = frameworkLattice.pass_index
-    output_turns = frameworkLattice.output_turns
+    run_turns = FrameworkLattice.run_turns
+    end_turns = FrameworkLattice.end_turns
+    pass_index = FrameworkLattice.pass_index
+    output_turns = FrameworkLattice.output_turns
 
 
 def _passes(line):
@@ -264,11 +264,11 @@ def _passes(line):
     return passes
 
 
-@pytest.mark.parametrize("cls", [ocelotLattice, madxLattice], ids=["ocelot", "madx"])
+@pytest.mark.parametrize("cls", [OcelotLattice, MadxLattice], ids=["ocelot", "madx"])
 def test_the_bunch_paths_loop_through_the_shared_turn_loop(cls):
     import inspect
 
-    source = inspect.getsource(cls.run if cls is ocelotLattice else cls.run_segments)
+    source = inspect.getsource(cls.run if cls is OcelotLattice else cls.run_segments)
     assert "self.run_turns(" in source
 
 
@@ -318,7 +318,7 @@ def test_xsuite_multiplies_num_turns_rather_than_looping():
     """Xtrack has no sector, so it tracks `turns * passes_per_turn`."""
     import inspect
 
-    source = inspect.getsource(xsuiteLattice)
+    source = inspect.getsource(XsuiteLattice)
     calls = [
         line.strip()
         for line in source.splitlines()
@@ -333,7 +333,7 @@ def test_xsuite_multiplies_num_turns_rather_than_looping():
 def test_xsuite_converts_at_turn_back_into_turns():
     import inspect
 
-    source = inspect.getsource(xsuiteLattice.run_dynamic_aperture)
+    source = inspect.getsource(XsuiteLattice.run_dynamic_aperture)
     assert "// self.passes_per_turn" in source
 
 
@@ -457,8 +457,8 @@ def test_ocelot_records_one_point_per_turn_not_per_pass():
 class FakeXsuiteRing:
     """Enough of `xsuiteLattice` to call `track_reference_particle` for real."""
 
-    track_reference_particle = xsuiteLattice.track_reference_particle
-    single_particle_line = xsuiteLattice.single_particle_line
+    track_reference_particle = XsuiteLattice.track_reference_particle
+    single_particle_line = XsuiteLattice.single_particle_line
 
     def __init__(self, copies=1, nsuperperiods=1, turns=20):
         self.line = xtrack_sector(copies)
@@ -473,10 +473,10 @@ class FakeXsuiteRing:
     def read_closed_orbit(self):
         """A straight FODO sector's closed orbit is the axis."""
 
-    turns = frameworkLattice.turns
-    nsuperperiods = frameworkLattice.nsuperperiods
-    passes_per_turn = frameworkLattice.passes_per_turn
-    da_settings = frameworkLattice.da_settings
+    turns = FrameworkLattice.turns
+    nsuperperiods = FrameworkLattice.nsuperperiods
+    passes_per_turn = FrameworkLattice.passes_per_turn
+    da_settings = FrameworkLattice.da_settings
 
 
 def test_the_xsuite_trajectory_is_one_sample_per_turn():
@@ -515,7 +515,7 @@ def test_the_ocelot_trajectory_drops_its_launch_sample():
     import inspect
 
     assert "p_list[1:]" in inspect.getsource(
-        ocelotLattice.track_reference_particle
+        OcelotLattice.track_reference_particle
     )
 
 

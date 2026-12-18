@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 
 from helpers import ELEGANT, needs_elegant, xtrack_sector
-from simba.Codes.Elegant.Elegant import elegantLattice
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
+from simba.codes.elegant.elegant import ElegantLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
 
 
 class FakeLine:
@@ -22,13 +22,13 @@ class FakeLine:
         self.objectname = "RING"
         self.code = "astra"
 
-    codes_that_can = frameworkLattice.codes_that_can
-    turns = frameworkLattice.turns
-    da_settings = frameworkLattice.da_settings
-    da_grid = frameworkLattice.da_grid
-    da_rays = frameworkLattice.da_rays
-    dynamic_aperture_boundary = frameworkLattice.dynamic_aperture_boundary
-    run_dynamic_aperture = frameworkLattice.run_dynamic_aperture
+    codes_that_can = FrameworkLattice.codes_that_can
+    turns = FrameworkLattice.turns
+    da_settings = FrameworkLattice.da_settings
+    da_grid = FrameworkLattice.da_grid
+    da_rays = FrameworkLattice.da_rays
+    dynamic_aperture_boundary = FrameworkLattice.dynamic_aperture_boundary
+    run_dynamic_aperture = FrameworkLattice.run_dynamic_aperture
 
 
 def test_the_base_class_returns_no_scan():
@@ -174,12 +174,12 @@ def test_ocelot_single_particles_track_on_a_ring_with_rf():
     cells = list(ring.sequence) + [oc.Cavity(l=0.1, v=1e-4, freq=5e8, phi=90.0)]
 
     class FakeOcelot:
-        track_reference_particle = ocelotLattice.track_reference_particle
-        _track_nturns = ocelotLattice._track_nturns
-        _ocelot_periodic = ocelotLattice._ocelot_periodic
-        read_one_turn_map = ocelotLattice.read_one_turn_map
-        read_closed_orbit = ocelotLattice.read_closed_orbit
-        _closed_orbit_and_map = ocelotLattice._closed_orbit_and_map
+        track_reference_particle = OcelotLattice.track_reference_particle
+        _track_nturns = OcelotLattice._track_nturns
+        _ocelot_periodic = OcelotLattice._ocelot_periodic
+        read_one_turn_map = OcelotLattice.read_one_turn_map
+        read_closed_orbit = OcelotLattice.read_closed_orbit
+        _closed_orbit_and_map = OcelotLattice._closed_orbit_and_map
         lat_obj = MagneticLattice(cells, method={"global": SecondTM})
         objectname, turns, nsuperperiods, da_settings = "ring", 20, 1, {}
         reference_energy = 1e9
@@ -222,22 +222,22 @@ class FakeElegantRing:
     """``elegantLattice``'s ring-study decks on a hand-written lattice,
     run by elegant itself."""
 
-    _ring_study_deck = elegantLattice._ring_study_deck
-    _without_watch_output = staticmethod(elegantLattice._without_watch_output)
-    _da_bounds = elegantLattice._da_bounds
-    run_dynamic_aperture = elegantLattice.run_dynamic_aperture
-    run_frequency_map = elegantLattice.run_frequency_map
-    da_settings = frameworkLattice.da_settings
-    da_grid = frameworkLattice.da_grid
-    turns = frameworkLattice.turns
+    _ring_study_deck = ElegantLattice._ring_study_deck
+    _without_watch_output = staticmethod(ElegantLattice._without_watch_output)
+    _da_bounds = ElegantLattice._da_bounds
+    run_dynamic_aperture = ElegantLattice.run_dynamic_aperture
+    run_frequency_map = ElegantLattice.run_frequency_map
+    da_settings = FrameworkLattice.da_settings
+    da_grid = FrameworkLattice.da_grid
+    turns = FrameworkLattice.turns
 
-    class executables(dict):
+    class executables(dict):  # noqa: N801 -- stands in for the lattice's executables attribute
         @staticmethod
         def build_command(cmd, workdir):
             return cmd
 
     def __init__(self, directory, tracking):
-        from simba.Modules import Beams as rbf
+        from simba.modules import beams as rbf
 
         self.objectname, self.code = "RING", "elegant"
         self.file_block = {"tracking": tracking}
@@ -247,7 +247,7 @@ class FakeElegantRing:
         self.reference_p0c = 1e9
         self.executables = self.executables(elegant=[ELEGANT])
         self.global_parameters = {
-            "master_subdir": str(directory), "beam": rbf.beam(),
+            "master_subdir": str(directory), "beam": rbf.Beam(),
         }
         (directory / "RING.lte").write_text(elegant_ring_lattice())
 
@@ -317,13 +317,13 @@ def test_elegant_scans_write_no_screen_files(tmp_path):
 class FakeXsuiteRing:
     """``xsuiteLattice``'s scans on a small xtrack ring."""
 
-    _da_particles = xsuiteLattice._da_particles
-    run_dynamic_aperture = xsuiteLattice.run_dynamic_aperture
-    run_frequency_map = xsuiteLattice.run_frequency_map
-    _footprint = frameworkLattice._footprint
-    da_settings = frameworkLattice.da_settings
-    da_grid = frameworkLattice.da_grid
-    turns = frameworkLattice.turns
+    _da_particles = XsuiteLattice._da_particles
+    run_dynamic_aperture = XsuiteLattice.run_dynamic_aperture
+    run_frequency_map = XsuiteLattice.run_frequency_map
+    _footprint = FrameworkLattice._footprint
+    da_settings = FrameworkLattice.da_settings
+    da_grid = FrameworkLattice.da_grid
+    turns = FrameworkLattice.turns
 
     def __init__(self, tracking):
         self.objectname = "RING"
@@ -344,7 +344,7 @@ class FakeXsuiteRing:
 def test_xsuite_scans_the_aperture_along_the_rays():
     pytest.importorskip("xtrack")
     ring = FakeXsuiteRing({"turns": 4, "dynamic_aperture": {"nx": 4, "n_lines": 3, "x_max": 0.01, "y_max": 0.002}})
-    ring.da_rays = lambda: frameworkLattice.da_rays(ring)
+    ring.da_rays = lambda: FrameworkLattice.da_rays(ring)
     aperture = ring.run_dynamic_aperture()
     assert np.allclose([(x, y) for x, y, _ in aperture], ring.da_rays())
 
@@ -364,22 +364,22 @@ def test_xsuite_maps_the_particles_that_survived():
 class FakeImpactXRing:
     """``impactxLattice``'s scans on :func:`~helpers.xtrack_sector`'s ring, as ImpactX dicts."""
 
-    _footprint = frameworkLattice._footprint
-    da_settings = frameworkLattice.da_settings
-    da_grid = frameworkLattice.da_grid
-    turns = frameworkLattice.turns
+    _footprint = FrameworkLattice._footprint
+    da_settings = FrameworkLattice.da_settings
+    da_grid = FrameworkLattice.da_grid
+    turns = FrameworkLattice.turns
     da_rays = FakeXsuiteRing.da_rays
     fixed_reference, passes_per_turn = True, 1
     reference_charge, rest_energy = 1, 938.27208816e6
     reference_energy = math.hypot(1e9, rest_energy)
 
     def __init__(self, tracking):
-        from simba.Codes.ImpactX.ImpactX import impactxLattice
+        from simba.codes.impactx.impactx import ImpactXLattice
 
         for name in ("_scan", "run_dynamic_aperture", "run_frequency_map", "_set_reference", "_lattice"):
-            setattr(self, name, getattr(impactxLattice, name).__get__(self))
-        self._qm = impactxLattice._qm.fget(self)
-        self.aperture_limit = impactxLattice.aperture_limit
+            setattr(self, name, getattr(ImpactXLattice, name).__get__(self))
+        self._qm = ImpactXLattice._qm.fget(self)
+        self.aperture_limit = ImpactXLattice.aperture_limit
         self.objectname, self.file_block = "RING", {"tracking": tracking}
         self.dicts = [
             {"type": "ExactDrift", "name": "d", "ds": 0.5},
@@ -426,24 +426,24 @@ def madx_ring_sequence(ncell=10):
 class FakeMadxRing:
     """``madxLattice``'s DYNAP, run by MAD-X on a hand-written sequence."""
 
-    _track_grid = madxLattice._track_grid
-    _turns_survived = madxLattice._turns_survived
-    run_dynamic_aperture = madxLattice.run_dynamic_aperture
-    run_frequency_map = madxLattice.run_frequency_map
-    start_madx = madxLattice.start_madx
-    stop_madx = madxLattice.stop_madx
-    madx_beam_command = madxLattice.madx_beam_command
-    makethin = madxLattice.makethin
-    slices = madxLattice.slices
-    segment_name = madxLattice.segment_name
-    input_segment = madxLattice.input_segment
-    rigidity_name = madxLattice.rigidity_name
-    rigidity = frameworkLattice.rigidity
-    apply_alignment = madxLattice.apply_alignment
+    _track_grid = MadxLattice._track_grid
+    _turns_survived = MadxLattice._turns_survived
+    run_dynamic_aperture = MadxLattice.run_dynamic_aperture
+    run_frequency_map = MadxLattice.run_frequency_map
+    start_madx = MadxLattice.start_madx
+    stop_madx = MadxLattice.stop_madx
+    madx_beam_command = MadxLattice.madx_beam_command
+    makethin = MadxLattice.makethin
+    slices = MadxLattice.slices
+    segment_name = MadxLattice.segment_name
+    input_segment = MadxLattice.input_segment
+    rigidity_name = MadxLattice.rigidity_name
+    rigidity = FrameworkLattice.rigidity
+    apply_alignment = MadxLattice.apply_alignment
     segment_alignment, _alignment_text = {}, {}
-    da_settings = frameworkLattice.da_settings
-    da_grid = frameworkLattice.da_grid
-    turns = frameworkLattice.turns
+    da_settings = FrameworkLattice.da_settings
+    da_grid = FrameworkLattice.da_grid
+    turns = FrameworkLattice.turns
 
     def __init__(self, directory, tracking):
         self.objectname, self.code = "RING", "madx"
@@ -455,7 +455,7 @@ class FakeMadxRing:
         }
         self.reference_p0c, self.rest_energy, self.reference_charge = 1e9, 0.51099895e6, -1
         for name in ("nslice_quadrupole", "nslice_sbend", "nslice_sextupole", "nslice_solenoid", "makedipedge", "makethin_style"):
-            setattr(self, name, madxLattice.model_fields[name].default)
+            setattr(self, name, MadxLattice.model_fields[name].default)
 
     da_rays = FakeXsuiteRing.da_rays
 

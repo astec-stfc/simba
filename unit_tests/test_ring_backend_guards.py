@@ -9,17 +9,17 @@ import warnings
 
 import pytest
 
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite import Xsuite as xsuite_module
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite import xsuite as xsuite_module
+from simba.codes.xsuite.xsuite import XsuiteLattice
 
 
 # -- Xsuite: GPU or CPU context ---------------------------------------------------
 
 
 class XsuiteStub:
-    use_gpu = xsuiteLattice.use_gpu
+    use_gpu = XsuiteLattice.use_gpu
 
     def __init__(self, tracking=None):
         self.file_block = {"tracking": tracking} if tracking is not None else {}
@@ -73,7 +73,7 @@ class FakeLine:
 
 
 class TwissStub:
-    _twiss_now = xsuiteLattice._twiss_now
+    _twiss_now = XsuiteLattice._twiss_now
     periodic = True
     rf_voltage = 1e6
     objectname = "RING"
@@ -102,8 +102,8 @@ def test_a_stable_rf_keeps_the_6d_solution():
 
 
 class MadxStub:
-    slices = madxLattice.slices
-    warn_if_coarsely_sliced = madxLattice.warn_if_coarsely_sliced
+    slices = MadxLattice.slices
+    warn_if_coarsely_sliced = MadxLattice.warn_if_coarsely_sliced
     nslice_quadrupole, nslice_sbend, nslice_sextupole, nslice_solenoid = 4, 8, 4, 4
     objectname = "RING"
 
@@ -141,7 +141,7 @@ def test_an_open_line_does_not_warn():
 
 
 class OcelotStub:
-    read_optics_summary = ocelotLattice.read_optics_summary
+    read_optics_summary = OcelotLattice.read_optics_summary
     objectname = "RING"
 
     def _ocelot_periodic(self):

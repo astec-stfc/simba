@@ -12,13 +12,13 @@ pytest.importorskip("cheetah")
 from helpers import fodo_machine, read_beam
 from laura.models.element import Marker
 
-import simba.Framework as fw
-from simba.Codes.Generators import frameworkGenerator
+import simba.framework as fw
+from simba.codes.generators import FrameworkGenerator
 
 
 def test_space_charge_grows_a_round_bunch_as_the_envelope_equation_says(tmp_path):
     """1 mm, cold, 100 pC at 5 MeV/c over 2 m becomes 1.496 mm; ImpactX gives 1.467, Xsuite 1.439."""
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-3, sigma_px=1, sigma_y=1e-3, sigma_py=1, sigma_z=1e-3, sigma_pz=1,
@@ -43,7 +43,7 @@ def test_space_charge_grows_a_round_bunch_as_the_envelope_equation_says(tmp_path
         settings.section = section
         settings.element_list = f"{directory}/lattice"
         framework = fw.Framework(machine=machine, directory=str(directory), clean=True, verbose=False)
-        framework.loadSettings(settings=settings)
+        framework.load_settings(settings=settings)
         shutil.copy(tmp_path / "M1.openpmd.hdf5", os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

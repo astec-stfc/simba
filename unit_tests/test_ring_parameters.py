@@ -5,8 +5,8 @@ import math
 import numpy as np
 import pytest
 
-from simba.Framework_objects import frameworkLattice
-from simba.Modules.Matrices import (
+from simba.framework_objects import FrameworkLattice
+from simba.modules.matrices import (
     fractional_tune,
     is_stable,
     momentum_compaction,
@@ -216,10 +216,10 @@ class FakeRing:
         self.optics_summary = summary
         self.closed_orbit = None
         self.elements = {"a": FakeElement(length)}
-        self.global_parameters = {"beam": type("B", (), {"BetaGamma": betagamma})()}
+        self.global_parameters = {"beam": type("B", (), {"beta_gamma": betagamma})()}
 
-    one_turn_map_canonical = frameworkLattice.one_turn_map_canonical
-    ring_parameters = frameworkLattice.ring_parameters
+    one_turn_map_canonical = FrameworkLattice.one_turn_map_canonical
+    ring_parameters = FrameworkLattice.ring_parameters
 
 
 def test_no_map_means_no_parameters():

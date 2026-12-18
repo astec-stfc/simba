@@ -58,7 +58,7 @@ with a ``simcodes`` argument:
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
     directory = "/path/to/working_directory"
     simcodes_location = "/path/to/simcodes/folder"
 
@@ -71,17 +71,17 @@ Alternatively, one can set up :mod:`SIMBA` without this argument and set up the 
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
     directory = "/path/to/working_directory"
     simcodes_location = "/path/to/simcodes/folder"
 
     framework = fw.Framework(directory=directory)
 
-    framework.setSimCodesLocation(simcodes_location)
+    framework.set_sim_codes_location(simcodes_location)
 
 If ``simcodes`` is not given, :mod:`SIMBA` uses the directory in the ``SIMCODES`` environment variable, if it is set.
 
-These executables are then accessible to the ``run()`` function of the ``frameworkLattice`` object.
+These executables are then accessible to the ``run()`` function of the ``FrameworkLattice`` object.
 
 In ``simba/Executables.yaml`` the required structure is provided for this
 schema to work for different hardware architectures, either by the OS type or the computer name.
@@ -130,7 +130,7 @@ To see how each code would be run on this machine, and whether it is found:
 
 ``--simcodes`` gives the ``simcodes`` directory (default ``$SIMCODES``). With ``--container-runtime docker`` or
 ``apptainer`` the image is pulled if it is missing, as :mod:`SIMBA` itself does. (``simba-codes`` is the same as
-``python -m simba.Codes.Executables``.)
+``python -m simba.codes.executables``.)
 
 .. _fetch-codes:
 
@@ -218,7 +218,7 @@ by passing the ``container_runtime`` argument to :mod:`SIMBA` on instantiation:
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
     directory = "/path/to/working_directory"
 
     framework = fw.Framework(
@@ -232,7 +232,7 @@ passed via the ``simcodes`` argument (see :ref:`above <simcodes>`):
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
     directory = "/path/to/working_directory"
     simcodes_location = "/path/to/simcodes/folder"
 
@@ -352,7 +352,7 @@ image, ``SIMCODES=/simba-codes`` holds the codes in the layout of the ``posix`` 
 .. code-block:: python
 
     import os
-    import simba.Framework as fw
+    import simba.framework as fw
 
     framework = fw.Framework(directory="/path/to/working_directory", simcodes=os.environ["SIMCODES"])
 
@@ -414,7 +414,7 @@ For example, in order to point to a local install of the ``ELEGANT`` code, the u
 
 .. code-block:: python
 
-    import simba.Framework as fw
+    import simba.framework as fw
     directory = "/path/to/working_directory"
     elegant_location = "/path/to/elegant/binary"
 

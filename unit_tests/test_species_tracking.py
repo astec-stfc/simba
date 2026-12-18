@@ -12,10 +12,10 @@ from laura import LAURA
 from laura.exporters.yaml_exporter import export_machine
 from laura.models.element import Marker, Quadrupole
 
-import simba.Framework as fw
-import simba.Modules.Beams as rbf
+import simba.framework as fw
+import simba.modules.beams as rbf
 from simba import exceptions
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.generators import FrameworkGenerator
 
 from helpers import BMAD_SO
 
@@ -63,7 +63,7 @@ def _machine(tmp_path):
 def electrons(tmp_path_factory):
     """Electrons at 5 MeV/c; generated once, as ``frameworkGenerator`` is unseeded."""
     directory = tmp_path_factory.mktemp("electrons")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="electrons.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-3, sigma_px=1e3, sigma_y=1e-3, sigma_py=1e3,
@@ -87,7 +87,7 @@ def _seed(electrons, directory, others=()):
 
 
 def _read(path):
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, path)
     return beam
 
@@ -108,7 +108,7 @@ def _run(tmp_path, code, seed, inputs=None):
         machine=machine, directory=str(tmp_path), clean=True, verbose=False,
         container_runtime="docker" if code == "astra" else None,
     )
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     if code == "bmad":
         framework["LINE"].libtao = BMAD_SO
@@ -154,8 +154,8 @@ def test_each_species_follows_its_own_linear_map(tmp_path, electrons, code):
     assert end.species == "electron" and list(end.others) == ["positron"]
     positrons = end.others["positron"]
     assert len(end.x) == len(positrons.x) == 50
-    assert float(end.Particles.total_charge) == pytest.approx(-1e-15)
-    assert float(positrons.Particles.total_charge) == pytest.approx(1e-15)
+    assert float(end.particles.total_charge) == pytest.approx(-1e-15)
+    assert float(positrons.particles.total_charge) == pytest.approx(1e-15)
 
     start = _read(seed)
     # ASTRA hands back the particles rolled (its writer moves the one nearest the
@@ -191,7 +191,7 @@ def test_photons_ride_through_and_cannot_be_tracked(tmp_path, electrons):
     seed = _read(electrons)
     photons = _read(electrons)
     photons.set_species("photon")
-    photons.Particles.nmacro = np.full(len(photons.x), 3.0)
+    photons.particles.nmacro = np.full(len(photons.x), 3.0)
     seed.set_species("electron")
     seed.others["photon"] = photons
     path = os.path.join(str(tmp_path), "seed.openpmd.hdf5")
@@ -199,7 +199,7 @@ def test_photons_ride_through_and_cannot_be_tracked(tmp_path, electrons):
 
     end = _read(os.path.join(_run(tmp_path / "run", "bmad", path), "M3.openpmd.hdf5"))
     assert list(end.others) == ["photon"]
-    np.testing.assert_allclose(end.others["photon"].Particles.nmacro, 3.0)
+    np.testing.assert_allclose(end.others["photon"].particles.nmacro, 3.0)
 
     selected = path.replace("seed.", "selected.")
     shutil.copy(path, selected)

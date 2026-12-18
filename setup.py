@@ -36,14 +36,14 @@ setup(
     ],
     package_data={
         "simba": [
-            "Codes/*.yaml",
-            "Codes/Elegant/*.yaml",
-            "Codes/Cheetah/*.yaml",
-            "Codes/Generators/*.yaml",
-            "Codes/CSRTrack/*.yaml",
-            "Codes/Ocelot/*.yaml",
-            "Codes/Genesis/*.yaml",
-            "Codes/OPAL/*.yaml",
+            "codes/*.yaml",
+            "codes/elegant/*.yaml",
+            "codes/cheetah/*.yaml",
+            "codes/generators/*.yaml",
+            "codes/csrtrack/*.yaml",
+            "codes/ocelot/*.yaml",
+            "codes/genesis/*.yaml",
+            "codes/opal/*.yaml",
             "*.yaml",
         ]
     },

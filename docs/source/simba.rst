@@ -1,8 +1,8 @@
 simba package
 =============
 
-:mod:`simba.Framework`, :mod:`simba.Framework_objects` and
-:mod:`simba.Framework_elements` have pages of their own; what follows is the rest
+:mod:`simba.framework`, :mod:`simba.framework_objects` and
+:mod:`simba.framework_elements` have pages of their own; what follows is the rest
 of the package.
 
 Submodules
@@ -15,26 +15,26 @@ simba.exceptions module
    :members:
    :show-inheritance:
 
-simba.FrameworkHelperFunctions module
+simba.framework_helper_functions module
 -------------------------------------
 
-.. automodule:: simba.FrameworkHelperFunctions
+.. automodule:: simba.framework_helper_functions
    :members:
    :show-inheritance:
    :undoc-members:
 
-simba.Framework\_Settings module
+simba.framework\_Settings module
 --------------------------------
 
-.. automodule:: simba.Framework_Settings
+.. automodule:: simba.framework_settings
    :members:
    :show-inheritance:
    :undoc-members:
 
-simba.Framework\_lattices module
+simba.framework\_lattices module
 --------------------------------
 
-.. automodule:: simba.Framework_lattices
+.. automodule:: simba.framework_lattices
    :members:
    :show-inheritance:
    :undoc-members:

@@ -1,5 +1,5 @@
-from simba.Codes.Generators import (
-    frameworkGenerator,
+from simba.codes.generators import (
+    FrameworkGenerator,
     ASTRAGenerator,
     GPTGenerator,
     OPALGenerator,
@@ -9,7 +9,7 @@ import pytest
 
 @pytest.fixture
 def simple_generator(tmp_path):
-    return frameworkGenerator(
+    return FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)},
         filename="generator.openpmd.hdf5",
         initial_momentum=5e6,
@@ -60,12 +60,12 @@ def test_t_is_the_same_bunch_as_z(simple_generator):
     """t was ``abs(-z / c)``: the bunch folded in half, an rms 0.60 of
     sigma_z and every particle behind the reference, for any code that
     tracks t (Xsuite's space charge saw 1.65 times the peak current)."""
-    from simba.Modules import constants
+    from simba.modules import constants
 
     beam = simple_generator.generate()
     z, t = beam.z.val, beam.t.val
     np.testing.assert_allclose(
-        t, -z / (beam.Bz.val * constants.speed_of_light), rtol=1e-12
+        t, -z / (beam.bz.val * constants.speed_of_light), rtol=1e-12
     )
     assert np.std(t) * constants.speed_of_light == pytest.approx(np.std(z), rel=0.01)
     assert np.any(t > 0) and np.any(t < 0)
@@ -77,8 +77,8 @@ def test_a_generated_beam_has_nmacro_and_writes_to_every_format(simple_generator
     beam = simple_generator.generate()
     n = len(beam.x)
     # real particles per macroparticle
-    assert np.allclose(beam.Particles.nmacro.val, 100e-12 / 1.602176634e-19 / n, rtol=1e-12)
-    beam.write_HDF5_beam_file(str(tmp_path / "b.hdf5"))
+    assert np.allclose(beam.particles.nmacro.val, 100e-12 / 1.602176634e-19 / n, rtol=1e-12)
+    beam.write_hdf5_beam_file(str(tmp_path / "b.hdf5"))
     beam.write_gdf_beam_file(str(tmp_path / "b.gdf"))
     beam.write_openpmd_beam_file(str(tmp_path / "b.openpmd.hdf5"))
 
@@ -188,15 +188,15 @@ def test_opal_flattop_fwhm_is_the_plateau_length(tmp_path):
 
 @pytest.mark.parametrize("species, sign", [("proton", 1), ("positrons", 1), ("electron", -1)])
 def test_species_sets_instance_mass_and_sign(species, sign):
-    from simba.Modules import constants
-    gen = frameworkGenerator(species=species)
+    from simba.modules import constants
+    gen = FrameworkGenerator(species=species)
     assert gen.charge_sign == sign
     assert gen.particle_mass == (constants.m_p if species == "proton" else constants.m_e)
-    assert frameworkGenerator().charge_sign == -1
+    assert FrameworkGenerator().charge_sign == -1
 
 
 def test_sample_gaussian_cutoff_follows_offset():
-    from simba.Codes.Generators.Generators import sample_gaussian
+    from simba.codes.generators.generators import sample_gaussian
     z = sample_gaussian(10.0, 1.0, 3, 2000)
     assert np.all(np.abs(z - 10.0) <= 3) and z.min() < 9
 
@@ -204,13 +204,13 @@ def test_sample_gaussian_cutoff_follows_offset():
 def test_opal_flattop_fwhm_is_astra_lt():
     """ASTRA's lt is already the FWHM; adding the rise edges again made OPAL's
     LCLS pulse 1.4 times longer than ASTRA's."""
-    from simba.Codes.Generators import OPALGenerator
+    from simba.codes.generators import OPALGenerator
     gen = OPALGenerator(distribution_type_z="p", plateau_bunch_length=4e-12, plateau_rise_time=1e-12)
     assert "TPULSEFWHM = 4e-12," in gen._write_distribution()
 
 
 def test_gpt_gaussian_tlen_from_sigma_z():
-    from simba.Modules.constants import speed_of_light
+    from simba.modules.constants import speed_of_light
     gen = GPTGenerator(distribution_type_z="g", sigma_z=3e-4, sigma_t=0.0)
     assert f"tlen = {1e12 * 3e-4 / speed_of_light}e-12" in gen.generate_longitudinal_distribution()
     gen.distribution_type_z = "f"
@@ -231,7 +231,7 @@ def test_gpt_licence_goes_in_the_environment_not_the_command(gpt_generator, monk
     reaches ``ps`` and the ``.bat`` files."""
     calls = []
     monkeypatch.setattr(
-        "simba.Codes.Generators.gpt.subprocess.call",
+        "simba.codes.generators.gpt.subprocess.call",
         lambda command, **kwargs: calls.append((command, kwargs["env"])),
     )
     gpt_generator.executables = {"gpt": ["gpt"]}

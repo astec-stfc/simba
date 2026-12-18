@@ -6,24 +6,24 @@ chunk: with the same one, every chunk repeats the same quantum-excitation kicks.
 
 from types import SimpleNamespace
 
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.Elegant.Elegant import elegant_run_setup_command
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.elegant.elegant import ElegantRunSetupCommand
 
 
 def test_elegant_writes_a_seed_it_is_given():
-    command = elegant_run_setup_command(lattice="RING.lte", random_number_seed=7).write_Elegant()
+    command = ElegantRunSetupCommand(lattice="RING.lte", random_number_seed=7).write_elegant()
     assert "random_number_seed = 7" in command
 
 
 def test_elegant_unseeded_keeps_its_own_default():
-    assert "random_number_seed" not in elegant_run_setup_command(lattice="RING.lte").write_Elegant()
+    assert "random_number_seed" not in ElegantRunSetupCommand(lattice="RING.lte").write_elegant()
 
 
 def _ltt_seed(tmp_path, seed):
     (tmp_path / "RING.bmad").write_text("")
     line = SimpleNamespace(lattice_file=str(tmp_path / "RING.bmad"), _ramper_lines="",
-                           runSettings=SimpleNamespace(seed=seed))
-    init = bmadLattice._write_ltt_init(line, tmp_path / "RING.ltt.h5", "beam.dat", 10, 10)
+                           run_settings=SimpleNamespace(seed=seed))
+    init = BmadLattice._write_ltt_init(line, tmp_path / "RING.ltt.h5", "beam.dat", 10, 10)
     return next(row.split("=")[1].strip() for row in init.read_text().splitlines() if "ltt%random_seed" in row)
 
 

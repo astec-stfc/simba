@@ -6,8 +6,8 @@ import math
 import numpy as np
 import pytest
 
-from simba.Framework_objects import frameworkLattice
-from simba.Modules.Matrices import tune_diffusion, tune_from_trajectory
+from simba.framework_objects import FrameworkLattice
+from simba.modules.matrices import tune_diffusion, tune_from_trajectory
 
 TURNS = 128
 
@@ -31,9 +31,9 @@ def test_naff_is_exact_where_the_fft_is_approximate(q):
 
 
 def test_naff_is_optional():
-    from simba.Modules import Matrices
+    from simba.modules import matrices
 
-    assert hasattr(Matrices, "use_naff")
+    assert hasattr(matrices, "use_naff")
 
 
 def test_positions_alone_fold_the_tune_below_a_half():
@@ -143,14 +143,14 @@ def test_the_smallest_amplitude_recovers_the_periodic_tune(footprint):
     """To the FFT resolution, 1/turns."""
     reference, track_list = footprint
     smallest = min(track_list, key=lambda p: float(p.x))
-    got = frameworkLattice.tune_from_harmonic(float(smallest.mux), reference)
+    got = FrameworkLattice.tune_from_harmonic(float(smallest.mux), reference)
     assert got == pytest.approx(reference, abs=2.0 / TURNS)
 
 
 def test_the_tune_shifts_with_amplitude(footprint):
     reference, track_list = footprint
     tunes = [
-        frameworkLattice.tune_from_harmonic(float(p.mux), reference)
+        FrameworkLattice.tune_from_harmonic(float(p.mux), reference)
         for p in sorted(track_list, key=lambda p: float(p.x))
         if getattr(p, "mux", None) is not None
     ]
@@ -162,7 +162,7 @@ def test_the_shift_is_monotonic_in_this_ring(footprint):
     sextupoles', so not asserted."""
     reference, track_list = footprint
     tunes = [
-        frameworkLattice.tune_from_harmonic(float(p.mux), reference)
+        FrameworkLattice.tune_from_harmonic(float(p.mux), reference)
         for p in sorted(track_list, key=lambda p: float(p.x))
         if float(getattr(p, "mux", -1.0)) >= 0
     ]

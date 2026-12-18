@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from simba.Codes.GPT.GPT import _without_spaces
+from simba.codes.gpt.gpt import _without_spaces
 
 
 def test_a_path_without_spaces_is_left_alone():
@@ -26,10 +26,10 @@ class _Executables(dict):
 def _gpt(cmd):
     """A stand-in for gptLattice with the gpt command ``cmd``: just what gpt_tool and gpt_inner use."""
     from types import SimpleNamespace
-    from simba.Codes.GPT.GPT import gptLattice
+    from simba.codes.gpt.gpt import GptLattice
     lattice = SimpleNamespace(code="gpt", executables=_Executables(gpt=cmd))
-    lattice._gpt_split = lambda: gptLattice._gpt_split(lattice)
-    return (lambda name: gptLattice.gpt_tool(lattice, name)), (lambda: gptLattice.gpt_inner(lattice))
+    lattice._gpt_split = lambda: GptLattice._gpt_split(lattice)
+    return (lambda name: GptLattice.gpt_tool(lattice, name)), (lambda: GptLattice.gpt_inner(lattice))
 
 
 def test_companion_programs_natively():

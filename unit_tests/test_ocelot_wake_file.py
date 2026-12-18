@@ -2,7 +2,7 @@
 
 import os
 
-from simba.Codes.Ocelot.Ocelot import ocelot_wake_file
+from simba.codes.ocelot.ocelot import ocelot_wake_file
 
 
 def test_the_ocelot_table_is_preferred(tmp_path):

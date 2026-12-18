@@ -9,7 +9,7 @@ import pytest
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from simba.Modules.plotting.ring import (  # noqa: E402
+from simba.modules.plotting.ring import (  # noqa: E402
     aperture_boundary,
     plot_amplitude_map,
     plot_dynamic_aperture,

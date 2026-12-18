@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 from scipy.constants import c, e, h
 
-import simba.Modules.Beams as rbf
-from simba.Codes.Ptarmigan.Ptarmigan import gaussian_a0, ptarmiganLattice
-from simba.Modules.units import UnitValue
+import simba.modules.beams as rbf
+from simba.codes.ptarmigan.ptarmigan import gaussian_a0, PtarmiganLattice
+from simba.modules.units import UnitValue
 
 PTARMIGAN = os.environ.get("PTARMIGAN", os.path.expanduser("~/ptarmigan/target/release/ptarmigan"))
 needs_ptarmigan = pytest.mark.skipif(
@@ -39,10 +39,10 @@ def test_a0_of_a_gaussian_pulse():
 
 def test_tracking_keys_are_ptarmigans():
     line = SimpleNamespace(file_block={"tracking": {"pair_creation": False, "a0": 2.0}})
-    assert ptarmiganLattice.control.fget(line) == {"pair_creation": False}
+    assert PtarmiganLattice.control.fget(line) == {"pair_creation": False}
     line.file_block["tracking"]["radiation_reactoin"] = True
     with pytest.raises(ValueError, match="radiation_reactoin"):
-        ptarmiganLattice.control.fget(line)
+        PtarmiganLattice.control.fget(line)
 
 
 def test_elements_that_act_on_the_beam_are_warned_about():
@@ -55,7 +55,7 @@ def test_elements_that_act_on_the_beam_are_warned_about():
         "COL": SimpleNamespace(hardware_class="Aperture"),
     })
     with pytest.warns(exceptions.UnmodelledElementsWarning, match="Q1, COL"):
-        ptarmiganLattice.check_elements(line)
+        PtarmiganLattice.check_elements(line)
 
 
 @pytest.mark.parametrize(
@@ -65,7 +65,7 @@ def test_elements_that_act_on_the_beam_are_warned_about():
 def test_a0_from_tracking_then_the_laser_then_its_pulse(tracking, laser_a0, a0):
     laser = SimpleNamespace(name="LASER", laser=SimpleNamespace(a0=laser_a0, **LASER))
     line = SimpleNamespace(file_block={"tracking": tracking}, laser=laser, polarization="linear")
-    assert ptarmiganLattice.a0.fget(line) == pytest.approx(a0, rel=1e-4)
+    assert PtarmiganLattice.a0.fget(line) == pytest.approx(a0, rel=1e-4)
 
 
 def test_circular_polarization_has_a_lower_a0_at_the_same_intensity():
@@ -75,13 +75,13 @@ def test_circular_polarization_has_a_lower_a0_at_the_same_intensity():
         a0=None, wavelength=0.8e-6, pulse_energy=1.2, waist=waist, pulse_duration_fwhm=30e-15,
     ))
     line = SimpleNamespace(file_block={}, laser=laser, polarization="circular")
-    assert ptarmiganLattice.a0.fget(line) == pytest.approx(5.0, rel=1e-4)
+    assert PtarmiganLattice.a0.fget(line) == pytest.approx(5.0, rel=1e-4)
 
 
 def test_a_line_holds_one_laser():
     line = SimpleNamespace(objectname="IP", elements={"M1": SimpleNamespace(hardware_type="Marker")})
     with pytest.raises(ValueError, match="has 0"):
-        ptarmiganLattice.laser.fget(line)
+        PtarmiganLattice.laser.fget(line)
 
 
 def _write_output(filename, species):
@@ -107,7 +107,7 @@ def test_the_particles_are_drifted_to_the_end_of_the_line(tmp_path):
     )
     photon = (np.array([[0.0, 0.0, 0.0, 0.0]]), np.array([[50.0, 0.05, 0.0, 50.0]]), np.array([7.0]))
     _write_output(tmp_path / "out.h5", {"electron": electron, "photon": photon})
-    beam = rbf.beam()
+    beam = rbf.Beam()
     particles = rbf.ptarmigan.read_ptarmigan_output(str(tmp_path / "out.h5"))
     rbf.ptarmigan.ptarmigan_particles_to_beam(beam, particles, "electron", z_out=0.5, t_offset=1e-9)
     assert list(beam.particle_species) == ["electron", "photon"]
@@ -116,14 +116,14 @@ def test_the_particles_are_drifted_to_the_end_of_the_line(tmp_path):
     # the photon takes 0.5 m / (c cos 1 mrad); the electron, a touch longer
     assert beam.t.val[1] == pytest.approx(1e-9 + 0.5 / c / np.cos(1e-3), rel=1e-9)
     assert beam.t.val[0] > beam.t.val[1]
-    np.testing.assert_allclose(beam.Particles.nmacro.val, [3.0, 7.0])
-    assert float(beam.Particles.total_charge) == pytest.approx(-3 * e)
+    np.testing.assert_allclose(beam.particles.nmacro.val, [3.0, 7.0])
+    assert float(beam.particles.total_charge) == pytest.approx(-3 * e)
     groups = beam.split_species()
-    assert np.isclose(float(groups["photon"].Particles.total_charge), 0.0)
+    assert np.isclose(float(groups["photon"].particles.total_charge), 0.0)
 
 
 def test_the_beam_goes_in_relative_to_its_centre(tmp_path):
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.ptarmigan.ptarmigan_particles_to_beam(
         beam, {"electron": {
             "position": np.array([[0.0, 0.0, 0.0, -1e-6], [0.0, 1e-6, 0.0, 1e-6]]),
@@ -159,8 +159,8 @@ def _laser_line(
     from laura.exporters.yaml_exporter import export_machine
     from laura.models.element import Laser, Marker
 
-    import simba.Framework as fw
-    from simba.Codes.Generators import frameworkGenerator
+    import simba.framework as fw
+    from simba.codes.generators import FrameworkGenerator
 
     def marker(name, z):
         return Marker(name=name, machine_area="IP", hardware_class="Marker",
@@ -177,14 +177,14 @@ def _laser_line(
                     layout={"default_layout": "l", "layouts": {"l": ["IP"]}})
     export_machine(path=f"{tmp_path}/lattice", machine=machine, overwrite=True)
     # by default, a 1.3 GeV pencil beam, one electron per macroparticle
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(tmp_path)}, filename="seed.openpmd.hdf5",
         charge=charge or nparticles * e, number_of_particles=nparticles, **(beam or PENCIL),
     ).write()
     if beam_x:
-        seed = rbf.beam()
+        seed = rbf.Beam()
         rbf.openpmd.read_openpmd_beam_file(seed, str(tmp_path / "seed.openpmd.hdf5"))
-        seed.Particles.x = UnitValue(seed.x.val + beam_x, "m")
+        seed.particles.x = UnitValue(seed.x.val + beam_x, "m")
         seed.write_openpmd_beam_file(str(tmp_path / "seed.openpmd.hdf5"))
     settings = fw.FrameworkSettings()
     settings.files = {"IP": {
@@ -196,12 +196,12 @@ def _laser_line(
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path / "run"), clean=True, verbose=False)
     framework.executables.ptarmigan = [shutil.which("ptarmigan") or PTARMIGAN]
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(tmp_path / "seed.openpmd.hdf5", os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         framework.track()
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, os.path.join(framework.subdirectory, "M3.openpmd.hdf5"))
     beam.subdirectory = framework.subdirectory
     return beam
@@ -212,17 +212,17 @@ def test_head_on_compton_scattering_gives_the_analytic_yield_and_edge(tmp_path):
     n = 2000
     beam = _laser_line(tmp_path, n)
     assert beam.species == "electron" and len(beam.x) == n
-    assert float(beam.Particles.total_charge) == pytest.approx(-n * e)
+    assert float(beam.particles.total_charge) == pytest.approx(-n * e)
     assert float(beam.s) == pytest.approx(1.0)
     photons = beam.others["photon"]
-    yield_ = photons.Particles.nmacro.val.sum() / n
+    yield_ = photons.particles.nmacro.val.sum() / n
     expected = _analytic_probability(1.3e9 / 0.51099895e6)
     assert abs(yield_ - expected) < 4 * np.sqrt(expected / n), (yield_, expected)
     # Compton edge, head-on: 4 gamma^2 E_L / (1 + 4 gamma E_L / m c^2) = 57.6 MeV
-    edge = photons.Particles.energy.val.max() / 1e6
+    edge = photons.particles.energy.val.max() / 1e6
     assert 54.0 < edge < 57.7
     # the screen 0.25 m past the laser has the same particles, a quarter metre earlier
-    screen = rbf.beam()
+    screen = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(screen, os.path.join(beam.subdirectory, "SCR.openpmd.hdf5"))
     assert float(screen.s) == pytest.approx(0.75)
     assert len(screen.others["photon"].x) == len(photons.x)
@@ -234,12 +234,12 @@ def test_head_on_compton_scattering_gives_the_analytic_yield_and_edge(tmp_path):
 @needs_ptarmigan
 def test_a_crossing_at_right_angles_halves_the_edge(tmp_path):
     beam = _laser_line(tmp_path, 2000, collision_angle=np.pi / 2)
-    edge = beam.others["photon"].Particles.energy.val.max() / 1e6
+    edge = beam.others["photon"].particles.energy.val.max() / 1e6
     assert 24.0 < edge < 29.7  # 29.6 MeV at 90 degrees
 
 
 def _photons_per_electron(beam, n):
-    return beam.others["photon"].Particles.nmacro.val.sum() / n if "photon" in beam.others else 0.0
+    return beam.others["photon"].particles.nmacro.val.sum() / n if "photon" in beam.others else 0.0
 
 
 @needs_ptarmigan
@@ -286,8 +286,8 @@ def test_a_late_laser_meets_the_beam_away_from_its_focus(tmp_path):
 
 def test_the_timing_offset_is_simbas_not_ptarmigans():
     line = SimpleNamespace(file_block={"tracking": {"timing_offset": 1e-12, "rng_seed": 3}})
-    assert ptarmiganLattice.control.fget(line) == {"rng_seed": 3}
-    assert ptarmiganLattice.timing_offset.fget(line) == 1e-12
+    assert PtarmiganLattice.control.fget(line) == {"rng_seed": 3}
+    assert PtarmiganLattice.timing_offset.fget(line) == 1e-12
 
 
 def test_only_transverse_laser_errors_are_modelled():
@@ -298,10 +298,10 @@ def test_only_transverse_laser_errors_are_modelled():
         return SimpleNamespace(position=SimpleNamespace(x=x, y=y, z=z),
                                rotation=SimpleNamespace(theta=theta, phi=0.0, psi=0.0))
 
-    assert ptarmiganLattice.laser_offset.fget(line(error(x=1e-5, y=-2e-5))) == (1e-5, -2e-5)
+    assert PtarmiganLattice.laser_offset.fget(line(error(x=1e-5, y=-2e-5))) == (1e-5, -2e-5)
     for unmodelled in (error(z=1e-3), error(theta=1e-3)):
         with pytest.warns(UserWarning, match="not modelled"):
-            ptarmiganLattice.laser_offset.fget(line(unmodelled))
+            PtarmiganLattice.laser_offset.fget(line(unmodelled))
 
 
 @needs_ptarmigan
@@ -330,10 +330,10 @@ def test_the_luxe_bunch_crossing(tmp_path):
     with open(os.path.join(beam.subdirectory, "IP.yml")) as f:
         assert yaml.safe_load(f)["laser"]["a0"] == pytest.approx(5.0, rel=1e-5)
     electrons, photons = beam, beam.others["photon"]
-    assert photons.Particles.nmacro.val.sum() / 1.5e9 == pytest.approx(0.563, rel=0.04)
-    loss = 16.5e9 - np.average(electrons.Particles.energy.val, weights=electrons.Particles.nmacro.val)
+    assert photons.particles.nmacro.val.sum() / 1.5e9 == pytest.approx(0.563, rel=0.04)
+    loss = 16.5e9 - np.average(electrons.particles.energy.val, weights=electrons.particles.nmacro.val)
     assert loss == pytest.approx(1.117e9, rel=0.04)
     # what the electrons lost, the photons carry (the pairs take a millionth of it)
-    radiated = np.sum(photons.Particles.energy.val * photons.Particles.nmacro.val) / 1.5e9
+    radiated = np.sum(photons.particles.energy.val * photons.particles.nmacro.val) / 1.5e9
     assert radiated == pytest.approx(loss, rel=0.005)
     assert "positron" in beam.others

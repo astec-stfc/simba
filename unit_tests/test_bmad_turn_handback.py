@@ -9,8 +9,8 @@ import warnings
 import numpy as np
 import pytest
 
-from simba.Codes.Bmad.Bmad import bmadLattice, preload_bmad_gsl
-from simba.Framework_objects import frameworkLattice
+from simba.codes.bmad.bmad import BmadLattice, preload_bmad_gsl
+from simba.framework_objects import FrameworkLattice
 
 from helpers import BMAD_LTT, BMAD_SO
 
@@ -71,7 +71,7 @@ def _tao(path, **kwargs):
     pytest.importorskip("pytao")
     if not (os.path.exists(BMAD_SO) and os.path.exists(BMAD_LTT)):
         pytest.skip("Bmad libtao or long_term_tracking not installed")
-    from simba.Codes.Bmad.Bmad import open_tao
+    from simba.codes.bmad.bmad import open_tao
 
     init = f"{os.path.splitext(path)[0]}.init"
     with open(init, "w") as handle:
@@ -91,7 +91,7 @@ def _write_lattice(directory, name, repeats, geometry, twiss=""):
 
 def _load_beam(tao, beam, saved_at):
     """Point Tao's beam tracking at a position file, saving at ``saved_at``."""
-    tao.cmd(bmadLattice._POSITION_FILE_CMD.format(path=beam))
+    tao.cmd(BmadLattice._POSITION_FILE_CMD.format(path=beam))
     tao.cmd(f"set beam add_saved_at = {saved_at}")
     tao.cmd("set global track_type = beam", raises=False)
 
@@ -108,29 +108,29 @@ class FakeBmad:
 
     # `_ALIVE` is a pydantic private attribute, so the class holds a
     # descriptor rather than the value.
-    _ALIVE = bmadLattice.__private_attributes__["_ALIVE"].default
-    _GRID_CHARGE = bmadLattice._GRID_CHARGE
-    _PHASE_SPACE = bmadLattice._PHASE_SPACE
-    _POSITION_FILE_CMD = bmadLattice._POSITION_FILE_CMD
-    _write_position_file = bmadLattice._write_position_file
-    _write_grid_beam_file = bmadLattice._write_grid_beam_file
-    _grid_points = bmadLattice._grid_points
-    _track_grid_turn_by_turn = bmadLattice._track_grid_turn_by_turn
-    read_closed_orbit = bmadLattice.read_closed_orbit
-    da_grid = bmadLattice.da_grid
-    apply_programs = bmadLattice.apply_programs
-    _programs = bmadLattice._programs
-    _run_long_term_tracking = bmadLattice._run_long_term_tracking
-    _write_ltt_init = bmadLattice._write_ltt_init
-    _ltt_beam_files = bmadLattice._ltt_beam_files
-    _read_ascii_beam = bmadLattice._read_ascii_beam
-    run_command = frameworkLattice.run_command
+    _ALIVE = BmadLattice.__private_attributes__["_ALIVE"].default
+    _GRID_CHARGE = BmadLattice._GRID_CHARGE
+    _PHASE_SPACE = BmadLattice._PHASE_SPACE
+    _POSITION_FILE_CMD = BmadLattice._POSITION_FILE_CMD
+    _write_position_file = BmadLattice._write_position_file
+    _write_grid_beam_file = BmadLattice._write_grid_beam_file
+    _grid_points = BmadLattice._grid_points
+    _track_grid_turn_by_turn = BmadLattice._track_grid_turn_by_turn
+    read_closed_orbit = BmadLattice.read_closed_orbit
+    da_grid = BmadLattice.da_grid
+    apply_programs = BmadLattice.apply_programs
+    _programs = BmadLattice._programs
+    _run_long_term_tracking = BmadLattice._run_long_term_tracking
+    _write_ltt_init = BmadLattice._write_ltt_init
+    _ltt_beam_files = BmadLattice._ltt_beam_files
+    _read_ascii_beam = BmadLattice._read_ascii_beam
+    run_command = FrameworkLattice.run_command
 
     objectname = "ring"
     programs = ()
     _ramper_lines = ""
     executables = Executables(long_term_tracking=[BMAD_LTT])
-    runSettings = type("RunSettings", (), {"seed": 0})()
+    run_settings = type("RunSettings", (), {"seed": 0})()
 
     def __init__(self, tao, lattice_file, turns=TURNS):
         self.tao = tao
@@ -297,7 +297,7 @@ def test_the_grid_file_round_trips_through_tao(directory):
     back = np.column_stack(
         [
             tao.bunch1("BEGINNING", coordinate=name, which="model", ix_bunch=1)
-            for name in bmadLattice._PHASE_SPACE
+            for name in BmadLattice._PHASE_SPACE
         ]
     )
     assert back == pytest.approx(rows, rel=1e-12, abs=1e-18)

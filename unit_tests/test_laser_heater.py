@@ -10,14 +10,14 @@ import warnings
 import numpy as np
 import pytest
 
-import simba.Framework as fw
+import simba.framework as fw
 from simba import exceptions
 from helpers import fodo_machine, read_beam, skip_missing
 from laura.models.element import Wiggler
 from laura.translator.utils.fields import FieldMap
 from laura.translator.utils.fields.field_parameter import set_field
 from scipy.constants import speed_of_light
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.generators import FrameworkGenerator
 
 P0C = 135e6
 GAMMA = np.hypot(P0C, 0.51099895e6) / 0.51099895e6
@@ -41,7 +41,7 @@ def wiggler(pulse_energy):
 def seed_beam(tmp_path_factory):
     directory = tmp_path_factory.mktemp("seed")
     np.random.seed(1)
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=P0C,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -73,7 +73,7 @@ def track(tmp_path, elem, seed_beam, code):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     framework.track()
     return read_beam(framework.subdirectory, "M3")

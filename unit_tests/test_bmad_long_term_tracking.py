@@ -7,11 +7,11 @@ import warnings
 import numpy as np
 import pytest
 
-import simba.Framework as fw
+import simba.framework as fw
 from helpers import BMAD_SO, fodo_machine, fodo_quads, read_beam, skip_missing, use_local_bmad
 from laura.models.element import HorizontalCorrector, Sextupole, VerticalCorrector
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.Generators import frameworkGenerator
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.generators import FrameworkGenerator
 
 TURNS = 4
 
@@ -20,7 +20,7 @@ TURNS = 4
 def seed_beam(tmp_path_factory):
     """Generated once: ``frameworkGenerator`` is unseeded."""
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -61,7 +61,7 @@ def _tracked(tmp_path, code, tracking, seed_beam, k2l=0.0):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     if code == "bmad":
         use_local_bmad(framework)
@@ -151,7 +151,7 @@ def test_a_long_ramper_is_read_whole(tmp_path):
         "parameter[particle] = electron\nparameter[geometry] = open\nbeginning[p0c] = 5e6\n"
         "beginning[beta_a] = 1\nbeginning[beta_b] = 1\n"
         "d: drift, l = 1\nq: quadrupole, l = 0.5, k1 = 1\nring: line = (d, q)\nuse, ring\n"
-        + bmadLattice._ramper("r1", "q[k1]", times, values)
+        + BmadLattice._ramper("r1", "q[k1]", times, values)
     )
     tao = Tao(lattice_file=str(lattice), noplot=True, so_lib=BMAD_SO)
     tao.cmd(f"set element r1 time = {float(times[-2])!r}")

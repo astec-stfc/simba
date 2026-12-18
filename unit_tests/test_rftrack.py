@@ -6,12 +6,12 @@ import shutil
 import numpy as np
 import pytest
 
-import simba.Framework as fw
-import simba.Modules.Beams as rbf
+import simba.framework as fw
+import simba.modules.beams as rbf
 from helpers import fodo_machine, fodo_quads, read_beam, skip_missing
 from laura.models.element import Screen
-from simba.Codes.Generators import frameworkGenerator
-from simba.Modules.Beams import rftrack as rbf_rftrack
+from simba.codes.generators import FrameworkGenerator
+from simba.modules.beams import rftrack as rbf_rftrack
 
 pytest.importorskip("RF_Track")
 
@@ -19,7 +19,7 @@ pytest.importorskip("RF_Track")
 @pytest.fixture(scope="module")
 def seed_beam(tmp_path_factory):
     directory = tmp_path_factory.mktemp("seed")
-    frameworkGenerator(
+    FrameworkGenerator(
         global_parameters={"master_subdir": str(directory)},
         filename="M1.openpmd.hdf5", initial_momentum=5e6,
         sigma_x=1e-4, sigma_px=1e3, sigma_y=1e-4, sigma_py=1e3,
@@ -32,13 +32,13 @@ def seed_beam(tmp_path_factory):
 
 
 def test_a_beam_survives_the_bunch6d_round_trip(seed_beam):
-    beam = rbf.beam()
+    beam = rbf.Beam()
     rbf.openpmd.read_openpmd_beam_file(beam, seed_beam)
-    back = rbf.beam()
+    back = rbf.Beam()
     rbf_rftrack.interpret_rftrack_bunch(back, rbf_rftrack.write_rftrack_bunch(beam))
     for key in ("x", "y", "t", "cpx", "cpy", "cpz"):
         assert np.allclose(getattr(back, key).val, getattr(beam, key).val, rtol=1e-12, atol=0), key
-    assert float(back.Q.val) == pytest.approx(float(beam.Q.val), rel=1e-12)
+    assert float(back.q.val) == pytest.approx(float(beam.q.val), rel=1e-12)
     assert np.allclose(back.E0_eV, beam.E0_eV, rtol=1e-12)
 
 
@@ -63,7 +63,7 @@ def track(tmp_path, code, seed_beam, cathode=False):
     settings.section = section
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     name = "laser" if cathode else "M1"
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, f"{name}.openpmd.hdf5"))
     framework.track()
@@ -124,7 +124,7 @@ def test_a_rotated_offset_line_writes_its_screens_at_local_z(tmp_path, seed_beam
     settings.section = {"sections": {"L": names}}
     settings.element_list = f"{tmp_path}/lattice"
     framework = fw.Framework(machine=machine, directory=str(tmp_path), clean=True, verbose=False)
-    framework.loadSettings(settings=settings)
+    framework.load_settings(settings=settings)
     shutil.copy(seed_beam, os.path.join(framework.subdirectory, "M1.openpmd.hdf5"))
     framework.track()
     for name, z in (("SCR1", 1.0), ("M3", 3.0)):

@@ -6,12 +6,12 @@ from functools import cache
 import numpy as np
 import pytest
 
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.Elegant.Elegant import elegantLattice
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.elegant.elegant import ElegantLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
 
 L = 2.0
 MC2 = 0.510998950e6
@@ -80,7 +80,7 @@ class FakeLine:
         self.otm_longitudinal_sign = cls.otm_longitudinal_sign
         self.otm_longitudinal_scale = cls.otm_longitudinal_scale
 
-    one_turn_map_canonical = frameworkLattice.one_turn_map_canonical
+    one_turn_map_canonical = FrameworkLattice.one_turn_map_canonical
 
 
 def canonical(matrix, cls, pc, magnitude=True):
@@ -140,11 +140,11 @@ def test_ocelot_is_sign_flipped():
 
 def test_elegant_and_ocelot_are_the_sign_flipped_pair():
     """Dipole R51 differs only in sign across codes, so sign-only alignment is exact."""
-    assert elegantLattice.otm_longitudinal_sign == -1
-    assert ocelotLattice.otm_longitudinal_sign == -1
-    assert xsuiteLattice.otm_longitudinal_sign == 1
-    assert madxLattice.otm_longitudinal_sign == 1
-    assert bmadLattice.otm_longitudinal_sign == 1
+    assert ElegantLattice.otm_longitudinal_sign == -1
+    assert OcelotLattice.otm_longitudinal_sign == -1
+    assert XsuiteLattice.otm_longitudinal_sign == 1
+    assert MadxLattice.otm_longitudinal_sign == 1
+    assert BmadLattice.otm_longitudinal_sign == 1
 
 
 def test_ocelot_follows_madx_magnitude_not_xsuite():
@@ -158,15 +158,15 @@ def test_ocelot_follows_madx_magnitude_not_xsuite():
 
 @pytest.mark.parametrize("pc", [1.0e6, 2e6, 5e6], ids=lambda v: f"{v/1e6:g}MeV")
 def test_normalising_makes_ocelot_and_xsuite_agree(pc):
-    left = canonical(ocelot_drift(pc), ocelotLattice, pc)
-    right = canonical(xsuite_drift(pc), xsuiteLattice, pc)
+    left = canonical(ocelot_drift(pc), OcelotLattice, pc)
+    right = canonical(xsuite_drift(pc), XsuiteLattice, pc)
     assert left[4, 5] == pytest.approx(right[4, 5], rel=1e-3)
 
 
 def test_normalising_makes_madx_and_xsuite_agree():
     """beta0**2 at beta0 = 0.62."""
-    left = canonical(madx_drift(PC_SLOW), madxLattice, PC_SLOW)
-    right = canonical(xsuite_drift(PC_SLOW), xsuiteLattice, PC_SLOW)
+    left = canonical(madx_drift(PC_SLOW), MadxLattice, PC_SLOW)
+    right = canonical(xsuite_drift(PC_SLOW), XsuiteLattice, PC_SLOW)
     assert left[4, 5] == pytest.approx(right[4, 5], rel=1e-3)
 
 
@@ -177,35 +177,35 @@ def test_without_normalising_they_disagree_by_a_lot():
 
 def test_normalising_leaves_the_transverse_block_alone():
     raw = madx_drift(PC_SLOW)
-    assert np.allclose(canonical(raw, madxLattice, PC_SLOW)[:4, :4], raw[:4, :4])
+    assert np.allclose(canonical(raw, MadxLattice, PC_SLOW)[:4, :4], raw[:4, :4])
 
 
 def test_normalising_cannot_change_the_tune():
     """A diagonal similarity preserves trace and determinant."""
     raw = madx_drift(PC_SLOW)
-    converted = canonical(raw, madxLattice, PC_SLOW)
+    converted = canonical(raw, MadxLattice, PC_SLOW)
     assert np.trace(converted[:2, :2]) == pytest.approx(np.trace(raw[:2, :2]))
     assert np.linalg.det(converted) == pytest.approx(np.linalg.det(raw))
 
 
 def test_elegant_declines_to_normalise_magnitudes():
     """Its conversion is additive, not a factor, so None beats a plausible wrong answer."""
-    assert elegantLattice.otm_longitudinal_scale is None
-    assert canonical(np.eye(6), elegantLattice, PC_SLOW) is None
+    assert ElegantLattice.otm_longitudinal_scale is None
+    assert canonical(np.eye(6), ElegantLattice, PC_SLOW) is None
 
 
 def test_elegant_still_aligns_its_signs():
     """The magnitude is unconvertible, the sign is not."""
     raw = np.eye(6)
     raw[4, 0] = +0.295520  # elegant's measured dipole R51
-    aligned = canonical(raw, elegantLattice, PC_SLOW, magnitude=False)
+    aligned = canonical(raw, ElegantLattice, PC_SLOW, magnitude=False)
     assert aligned is not None
     assert aligned[4, 0] == pytest.approx(-0.295520)
 
 
 def test_sign_alignment_needs_no_energy():
     assert (
-        FakeLine(np.eye(6), elegantLattice).one_turn_map_canonical(magnitude=False)
+        FakeLine(np.eye(6), ElegantLattice).one_turn_map_canonical(magnitude=False)
         is not None
     )
 
@@ -288,9 +288,9 @@ def test_normalising_matches_xsuite_in_every_term():
     ocelot = lattice_transfer_map(
         MagneticLattice((Drift(l=1.5), SBend(l=1.0, angle=0.3))), e_tot / 1e9
     )
-    madx = canonical(ordered_product(madx_drift_and_dipole(PC_SLOW)), madxLattice, PC_SLOW)
+    madx = canonical(ordered_product(madx_drift_and_dipole(PC_SLOW)), MadxLattice, PC_SLOW)
     assert np.allclose(madx, expected, atol=1e-8)
-    assert np.allclose(canonical(np.asarray(ocelot), ocelotLattice, PC_SLOW), expected, atol=1e-5)
+    assert np.allclose(canonical(np.asarray(ocelot), OcelotLattice, PC_SLOW), expected, atol=1e-5)
 
 
 def test_the_product_order_matters():

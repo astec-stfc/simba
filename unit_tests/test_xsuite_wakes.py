@@ -11,7 +11,7 @@ from laura.translator.utils.fields.field_parameter import FieldParameter
 from laura.translator.utils.units import UnitValue
 from scipy.constants import e
 
-from simba.Codes.Xsuite.Xsuite import _Wake
+from simba.codes.xsuite.xsuite import _Wake
 
 S = np.linspace(0.0, 0.01, 2001)
 W0, DECAY = 1e13, 3e-3

@@ -2,10 +2,10 @@ import os
 import sys
 import pytest
 from unittest.mock import patch
-from simba.Codes.Executables import Executables
+from simba.codes.executables import Executables
 
 
-@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
+@patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
 def test_docker_runtime_resolves_full_command(tmp_path):
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "docker"})
     assert ex.astra[0] == "docker"
@@ -37,7 +37,7 @@ def test_docker_runtime_resolves_full_command(tmp_path):
         assert "--user" not in ex.genesisExecutable.executable
 
 
-@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
+@patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
 def test_apptainer_runtime_resolves_full_command(tmp_path):
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "apptainer"})
     assert ex.astra[0] == "apptainer"
@@ -48,8 +48,8 @@ def test_apptainer_runtime_resolves_full_command(tmp_path):
     assert ex.genesisExecutable.executable[-1] == "/simcodes/Genesis/genesis4"
 
 
-@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
-@patch("simba.Codes.Executables.os.name", "nt")
+@patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
+@patch("simba.codes.executables.os.name", "nt")
 def test_linux_only_codes_raise_on_windows(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", "")  # or this machine's elegant would stand in for the missing elegant.exe
     ex = Executables({"simcodes_location": str(tmp_path)})
@@ -66,9 +66,9 @@ def test_linux_only_codes_raise_on_windows(tmp_path, monkeypatch):
     assert exd["genesis"][0] == "docker"
 
 
-@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
-@patch("simba.Codes.Executables.socket.gethostname", lambda: "apclara2")
-@patch("simba.Codes.Executables.os.name", "posix")
+@patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
+@patch("simba.codes.executables.socket.gethostname", lambda: "apclara2")
+@patch("simba.codes.executables.os.name", "posix")
 def test_code_missing_from_host_section_falls_back_to_default(tmp_path, monkeypatch):
     # apclara2 defines no genesis entry; this used to raise KeyError
     monkeypatch.setenv("PATH", "")  # or a genesis4 on this machine's PATH would be used instead
@@ -133,8 +133,8 @@ def test_user_executables_file_replaces_entries(tmp_path, monkeypatch):
 def test_auto_runtime_runs_only_missing_codes_in_the_container(tmp_path, monkeypatch):
     bin_dir = _fake_codes(tmp_path, monkeypatch, "elegant")
     pulled = []
-    monkeypatch.setattr("simba.Codes.Executables.available_runtime", lambda: "docker")
-    monkeypatch.setattr("simba.Codes.Executables.ensure_image", lambda **kwargs: pulled.append(kwargs["runtime"]))
+    monkeypatch.setattr("simba.codes.executables.available_runtime", lambda: "docker")
+    monkeypatch.setattr("simba.codes.executables.ensure_image", lambda **kwargs: pulled.append(kwargs["runtime"]))
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "auto"})
     assert ex.elegant == ["elegant"] and ex.elegantExecutable.found
     assert ex.astra[0] == "docker"
@@ -153,7 +153,7 @@ def test_auto_runtime_runs_only_missing_codes_in_the_container(tmp_path, monkeyp
 @pytest.mark.skipif(os.name == "nt", reason="the posix section")
 def test_auto_runtime_without_a_container_runtime_stays_native(tmp_path, monkeypatch):
     _fake_codes(tmp_path, monkeypatch)
-    monkeypatch.setattr("simba.Codes.Executables.available_runtime", lambda: None)
+    monkeypatch.setattr("simba.codes.executables.available_runtime", lambda: None)
     ex = Executables({"simcodes_location": str(tmp_path), "container_runtime": "auto"})
     assert ex.astra == [f"{tmp_path}/ASTRA/Astra"]
     assert ex.build_command(ex.astra, str(tmp_path)) == ex.astra
@@ -170,8 +170,8 @@ class _StubExecutables(dict):
 def _run_elegant_on_windows(tmp_path, simcodes_location):
     """Drive elegantLattice.run's `nt` branch against a stub, capturing the command."""
     from types import SimpleNamespace
-    from simba import Framework_objects
-    from simba.Codes.Elegant import Elegant
+    from simba import framework_objects
+    from simba.codes.elegant import elegant
 
     captured = []
     stub = SimpleNamespace(
@@ -184,7 +184,7 @@ def _run_elegant_on_windows(tmp_path, simcodes_location):
             "master_subdir": str(tmp_path),
         },
     )
-    stub.run_command = lambda *args, **kwargs: Framework_objects.frameworkLattice.run_command(
+    stub.run_command = lambda *args, **kwargs: framework_objects.FrameworkLattice.run_command(
         stub, *args, **kwargs
     )
 
@@ -192,10 +192,10 @@ def _run_elegant_on_windows(tmp_path, simcodes_location):
         captured.append(cmd)
         return 0
 
-    with patch.object(Elegant.os, "name", "nt"), patch.object(
-        Framework_objects.subprocess, "call", fake_call
+    with patch.object(elegant.os, "name", "nt"), patch.object(
+        framework_objects.subprocess, "call", fake_call
     ):
-        Elegant.elegantLattice.run(stub)
+        elegant.ElegantLattice.run(stub)
     return captured[0]
 
 
@@ -218,7 +218,7 @@ def test_a_code_that_fails_says_so(tmp_path):
     """A code that gives up used to look like a successful run, and the failure only
     surfaced much later as a parse error on output that was never written."""
     from types import SimpleNamespace
-    from simba import Framework_objects
+    from simba import framework_objects
 
     stub = SimpleNamespace(code="elegant", objectname="Linac")
     logfile = str(tmp_path / "Linac.log")
@@ -228,10 +228,10 @@ def test_a_code_that_fails_says_so(tmp_path):
         return 1
 
     with (
-        patch.object(Framework_objects.subprocess, "call", fake_call),
+        patch.object(framework_objects.subprocess, "call", fake_call),
         pytest.raises(RuntimeError, match="No charge defined for LSC"),
     ):
-        Framework_objects.frameworkLattice.run_command(stub, ["elegant"], logfile)
+        framework_objects.FrameworkLattice.run_command(stub, ["elegant"], logfile)
 
 
 @pytest.mark.parametrize("location", ["/opt/bmad/lib/libtao.so", ["/opt/bmad/lib/libtao.so"]])
@@ -246,7 +246,7 @@ def test_long_term_tracking_is_beside_a_given_libtao(tmp_path, location):
 def test_elegant_gets_rpn_definitions_unless_they_are_set(preset, tmp_path):
     """conda-forge's elegant sets no RPN_DEFNS, without which it stops on any deck that uses RPN."""
     import subprocess
-    from simba.Codes.Elegant.Elegant import DEFNS_RPN
+    from simba.codes.elegant.elegant import DEFNS_RPN
 
     with open(DEFNS_RPN) as f:
         assert "udf" in f.read()  # the SDDS ToolKit's file, packaged
@@ -254,13 +254,13 @@ def test_elegant_gets_rpn_definitions_unless_they_are_set(preset, tmp_path):
     # a fresh interpreter, as importing the module is what sets it; run from tmp_path, as `-c` puts the
     # working directory first on sys.path, and checkouts named simba/ and laura/ there would shadow the packages
     seen = subprocess.run(
-        [sys.executable, "-c", "import os, simba.Codes.Elegant.Elegant; print(os.environ['RPN_DEFNS'])"],
+        [sys.executable, "-c", "import os, simba.codes.elegant.elegant; print(os.environ['RPN_DEFNS'])"],
         env=env, capture_output=True, text=True, check=True, cwd=tmp_path,
     ).stdout.strip()
     assert seen == (preset or DEFNS_RPN)
 
 
-@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
+@patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
 def test_codes_not_in_the_image_must_be_in_the_simcodes_directory(tmp_path):
     """ASTRA, CSRTrack and GPT run in the container only from the user's own copies: a clear error, and `simba-codes
     check` says so, when they are not there; a relative SimCodes directory is mounted by its absolute path."""
@@ -277,7 +277,7 @@ def test_codes_not_in_the_image_must_be_in_the_simcodes_directory(tmp_path):
     assert f"type=bind,src={tmp_path}/ASTRA,dst=/simba-codes/ASTRA,readonly" in relative.astra
 
 
-@patch("simba.Codes.Executables.ensure_image", lambda **kwargs: None)
+@patch("simba.codes.executables.ensure_image", lambda **kwargs: None)
 def test_fetch_codes_downloads_the_missing_desy_codes_only(tmp_path, monkeypatch):
     """Framework(fetch_codes=True) accepts DESY's terms: a missing ASTRA or CSRTrack is fetched into the SimCodes
     directory before it is mounted; GPT cannot be fetched, and without the flag nothing is downloaded."""
@@ -286,7 +286,7 @@ def test_fetch_codes_downloads_the_missing_desy_codes_only(tmp_path, monkeypatch
         fetched.append((simcodes, rftrack, codes))
         for code in codes:
             os.makedirs(os.path.join(simcodes, code))
-    monkeypatch.setattr("simba.Codes.fetch_codes.fetch_codes", fake_fetch)
+    monkeypatch.setattr("simba.codes.fetch_codes.fetch_codes", fake_fetch)
     off = Executables({"simcodes_location": str(tmp_path), "container_runtime": "docker"})
     with pytest.raises(FileNotFoundError, match=r"fetch_codes=True"):
         off.build_command(off.astra, str(tmp_path))

@@ -1,9 +1,9 @@
 """Bmad's per-element CSR and space-charge methods; 3D space charge takes precedence over LSC."""
 
-from types import SimpleNamespace as NS
+from types import SimpleNamespace
 
 import pytest
-from simba.Codes.Bmad.Bmad import bmadLattice
+from simba.codes.bmad.bmad import BmadLattice
 
 
 @pytest.mark.parametrize(
@@ -17,7 +17,7 @@ from simba.Codes.Bmad.Bmad import bmadLattice
     ],
 )
 def test_collective_methods(csr, lsc, mode, wanted):
-    fake = NS(csr_enable=csr, lsc_enable=lsc, space_charge_mode=mode, collective_step=0.1)
-    lines = bmadLattice._collective_methods(fake, "").splitlines()
+    fake = SimpleNamespace(csr_enable=csr, lsc_enable=lsc, space_charge_mode=mode, collective_step=0.1)
+    lines = BmadLattice._collective_methods(fake, "").splitlines()
     assert [line for line in lines if line.startswith("*[")] == wanted
     assert ("bmad_com[csr_and_space_charge_on] = T" in lines) == bool(wanted)

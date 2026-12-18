@@ -6,14 +6,14 @@ from types import SimpleNamespace
 import matplotlib.pyplot as plt
 import pytest
 
-from simba.Modules.plotting import plotting
-from simba.Modules.Twiss import plot as twiss_plot
-from simba.Modules.Twiss import twiss
+from simba.modules.plotting import plotting
+from simba.modules.twiss import plot as twiss_plot
+from simba.modules.twiss import Twiss
 
 
 @pytest.fixture
 def tws():
-    t = twiss()
+    t = Twiss()
     for k in ["z", "s"]:
         t.append(k, [0.0, 1.0, 2.0, 3.0])
     for k in ["sigma_x", "sigma_y", "sigma_z"]:

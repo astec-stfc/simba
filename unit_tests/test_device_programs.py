@@ -7,13 +7,13 @@ import numpy as np
 import pytest
 
 from helpers import ELEGANT, needs_elegant
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.Elegant.Elegant import elegant_element_name, elegantLattice
-from simba.Codes.MADX.MADX import madxLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
-from simba.Modules.DeviceProgram import DeviceProgram
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.elegant.elegant import elegant_element_name, ElegantLattice
+from simba.codes.madx.madx import MadxLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
+from simba.modules.device_program import DeviceProgram
 
 PULSE = {"turns": [1, 4, 5], "values": [0.0, 1.0e-3, 0.0]}
 """One turn of kick on turn 4, the shape both R19 devices have."""
@@ -42,19 +42,19 @@ class FakeLine:
     def elements(self):
         return self._elements
 
-    turns = frameworkLattice.turns
-    nsuperperiods = frameworkLattice.nsuperperiods
-    passes_per_turn = frameworkLattice.passes_per_turn
-    programs = frameworkLattice.programs
-    ramp = frameworkLattice.ramp
-    ramped = frameworkLattice.ramped
-    ramp_clock = frameworkLattice.ramp_clock
-    check_programs_supported = frameworkLattice.check_programs_supported
-    codes_that_can = frameworkLattice.codes_that_can
-    check_programs_fit = frameworkLattice.check_programs_fit
-    program_is_vertical = frameworkLattice.program_is_vertical
-    program_attribute = frameworkLattice.program_attribute
-    apply_programs = frameworkLattice.apply_programs
+    turns = FrameworkLattice.turns
+    nsuperperiods = FrameworkLattice.nsuperperiods
+    passes_per_turn = FrameworkLattice.passes_per_turn
+    programs = FrameworkLattice.programs
+    ramp = FrameworkLattice.ramp
+    ramped = FrameworkLattice.ramped
+    ramp_clock = FrameworkLattice.ramp_clock
+    check_programs_supported = FrameworkLattice.check_programs_supported
+    codes_that_can = FrameworkLattice.codes_that_can
+    check_programs_fit = FrameworkLattice.check_programs_fit
+    program_is_vertical = FrameworkLattice.program_is_vertical
+    program_attribute = FrameworkLattice.program_attribute
+    apply_programs = FrameworkLattice.apply_programs
 
 
 def program(**overrides):
@@ -289,10 +289,10 @@ CLIGHT = 299792458.0
 class FakeXsuite(FakeLine):
     """``xsuiteLattice``'s program binding, over a real three-element ring."""
 
-    bind_programs = xsuiteLattice.bind_programs
-    revolution_period = xsuiteLattice.revolution_period
-    program_attributes = xsuiteLattice.program_attributes
-    program_signs = xsuiteLattice.program_signs
+    bind_programs = XsuiteLattice.bind_programs
+    revolution_period = XsuiteLattice.revolution_period
+    program_attributes = XsuiteLattice.program_attributes
+    program_signs = XsuiteLattice.program_signs
 
     def __init__(self, tracking, element=None):
         super().__init__(tracking, code="xsuite", supports=True)
@@ -409,7 +409,7 @@ class TestXsuite:
 class FakeOcelot(FakeLine):
     """``ocelotLattice.apply_programs`` over a real three-element ring."""
 
-    apply_programs = ocelotLattice.apply_programs
+    apply_programs = OcelotLattice.apply_programs
 
     def __init__(self, tracking, element=None):
         super().__init__(tracking, code="ocelot", supports=True)
@@ -502,12 +502,12 @@ class TestOcelot:
 class FakeMadx(FakeLine):
     """``madxLattice.apply_programs`` against a real, thin-sliced sequence."""
 
-    apply_programs = madxLattice.apply_programs
-    bind_programs = madxLattice.bind_programs
-    check_programs_present = madxLattice.check_programs_present
-    program_variable = staticmethod(madxLattice.program_variable)
-    program_attribute = frameworkLattice.program_attribute
-    program_attributes = madxLattice.program_attributes
+    apply_programs = MadxLattice.apply_programs
+    bind_programs = MadxLattice.bind_programs
+    check_programs_present = MadxLattice.check_programs_present
+    program_variable = staticmethod(MadxLattice.program_variable)
+    program_attribute = FrameworkLattice.program_attribute
+    program_attributes = MadxLattice.program_attributes
 
     def __init__(self, tracking, etype="HKICKER", length=0.0, attributes=""):
         super().__init__(tracking, code="madx", supports=True)
@@ -719,10 +719,10 @@ class TestMadx:
 class FakeElegant(FakeLine):
     """``elegantLattice``'s ``&alter_elements`` commands and SDDS sidecar."""
 
-    program_commands = elegantLattice.program_commands
-    write_program_waveform = elegantLattice.write_program_waveform
-    program_elements = elegantLattice.program_elements
-    _elegant_type = elegantLattice._elegant_type
+    program_commands = ElegantLattice.program_commands
+    write_program_waveform = ElegantLattice.write_program_waveform
+    program_elements = ElegantLattice.program_elements
+    _elegant_type = ElegantLattice._elegant_type
 
     def __init__(self, tracking, directory, hardware="ac_dipole"):
         super().__init__(tracking, code="elegant", supports=True)
@@ -766,7 +766,7 @@ class TestElegantCommands:
         no target, an error elegant only raises at run time."""
         commands = elegant_line.program_commands()
         for command in commands.values():
-            assert "name = KICK1" in command.write_Elegant()
+            assert "name = KICK1" in command.write_elegant()
 
     def test_a_hyphenated_name_is_the_one_in_the_lte(self):
         """LAURA writes names to the lte unsanitised; "no match given modulation" otherwise."""
@@ -820,7 +820,7 @@ class TestElegantRun:
     def kicks(line, tmp_path, passes=8):
         """``xp`` after each pass, with simba's own commands and waveform."""
         commands = line.program_commands()
-        altered = "".join(command.write_Elegant() for command in commands.values())
+        altered = "".join(command.write_elegant() for command in commands.values())
         (tmp_path / "ring.lte").write_text(
             f"D1: DRIF, L={LENGTH / 2}\n"
             "KICK1: BUMPER, L=0.0\n"
@@ -880,10 +880,10 @@ class RecordingTao:
 class FakeBmad(FakeLine):
     """``bmadLattice.apply_programs``, which drives Tao by ``set element``."""
 
-    apply_programs = bmadLattice.apply_programs
-    _programs = bmadLattice._programs
-    program_attributes = bmadLattice.program_attributes
-    _bmad_type = bmadLattice._bmad_type
+    apply_programs = BmadLattice.apply_programs
+    _programs = BmadLattice._programs
+    program_attributes = BmadLattice.program_attributes
+    _bmad_type = BmadLattice._bmad_type
 
     def __init__(self, tracking, hardware="Horizontal_AC_Dipole"):
         super().__init__(tracking, code="bmad", supports=True)

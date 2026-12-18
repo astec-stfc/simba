@@ -1,4 +1,4 @@
-"""Ocelot's cavity maps at small energy gain; see :mod:`simba.Codes.Ocelot.cavitymaps`.
+"""Ocelot's cavity maps at small energy gain; see :mod:`simba.codes.ocelot.cavitymaps`.
 
 The oracle is Ocelot's own formula, evaluated with enough digits to survive its
 cancellation: the patched forms are the same expressions in exact arithmetic.
@@ -10,7 +10,7 @@ import pytest
 mp = pytest.importorskip("mpmath")
 pytest.importorskip("ocelot")
 
-from simba.Codes.Ocelot.cavitymaps import _gain_ratios, stable_cavity_maps  # noqa: E402
+from simba.codes.ocelot.cavitymaps import _gain_ratios, stable_cavity_maps  # noqa: E402
 
 FREQ = 1.3e9
 

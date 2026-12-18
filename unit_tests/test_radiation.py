@@ -5,11 +5,11 @@ import math
 import numpy as np
 import pytest
 
-from simba.Codes.Bmad.Bmad import bmadLattice
-from simba.Codes.Elegant.Elegant import elegantLattice
-from simba.Codes.Ocelot.Ocelot import ocelotLattice
-from simba.Codes.Xsuite.Xsuite import xsuiteLattice
-from simba.Framework_objects import frameworkLattice
+from simba.codes.bmad.bmad import BmadLattice
+from simba.codes.elegant.elegant import ElegantLattice
+from simba.codes.ocelot.ocelot import OcelotLattice
+from simba.codes.xsuite.xsuite import XsuiteLattice
+from simba.framework_objects import FrameworkLattice
 
 
 class FakeBeam:
@@ -31,12 +31,12 @@ class FakeLine:
     def _machine_geometry(self):
         return None
 
-    radiation = frameworkLattice.radiation
-    periodic = frameworkLattice.periodic
-    turns = frameworkLattice.turns
-    check_radiation = frameworkLattice.check_radiation
-    check_radiation_supported = frameworkLattice.check_radiation_supported
-    codes_that_can = frameworkLattice.codes_that_can
+    radiation = FrameworkLattice.radiation
+    periodic = FrameworkLattice.periodic
+    turns = FrameworkLattice.turns
+    check_radiation = FrameworkLattice.check_radiation
+    check_radiation_supported = FrameworkLattice.check_radiation_supported
+    codes_that_can = FrameworkLattice.codes_that_can
 
 
 RING = {"turns": 100000, "periodic": True}
@@ -61,13 +61,13 @@ def test_a_named_model_is_passed_through():
     assert FakeLine({"radiation": "quantum"}).radiation == "quantum"
 
 
-@pytest.mark.parametrize("cls", [elegantLattice, bmadLattice], ids=lambda c: c.__name__)
+@pytest.mark.parametrize("cls", [ElegantLattice, BmadLattice], ids=lambda c: c.__name__)
 def test_elegant_and_bmad_radiate_without_being_asked(cls):
     """Both read LAURA's `sr_enable`/`isr_enable`, which default True."""
     assert cls.radiates_by_default is True
 
 
-@pytest.mark.parametrize("cls", [xsuiteLattice, ocelotLattice], ids=lambda c: c.__name__)
+@pytest.mark.parametrize("cls", [XsuiteLattice, OcelotLattice], ids=lambda c: c.__name__)
 def test_xsuite_and_ocelot_do_not(cls):
     assert cls.radiates_by_default is False
 
@@ -180,9 +180,9 @@ class FakeRadiationLine(FakeLine):
     def __init__(self, tracking=None):
         super().__init__(tracking)
         self.section = FakeSection()
-        self.elementObjects = {}
+        self.element_objects = {}
 
-    _apply_radiation_to_section = frameworkLattice._apply_radiation_to_section
+    _apply_radiation_to_section = FrameworkLattice._apply_radiation_to_section
 
 
 def test_an_unstated_setting_leaves_lauras_flags_untouched():
