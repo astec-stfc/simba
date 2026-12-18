@@ -487,6 +487,23 @@ def test_find_master_lattice_from_saved_settings(tmp_path):
     assert fw._find_master_lattice(str(run / "settings.def")) is None
 
 
+def test_saved_settings_keep_the_legacy_filename_key(framework_with_machine, tmp_path):
+    # _find_master_lattice and released SIMBA read settingsFilename from a saved .def
+    import yaml
+    framework_with_machine.save_settings(directory=str(tmp_path))
+    saved = yaml.safe_load((tmp_path / "settings.def").read_text())
+    assert saved["settingsFilename"] == framework_with_machine.settings.settings_filename
+    assert "settings_filename" not in saved
+
+
+def test_ocelot_reads_the_track_beam_settings_key(framework_with_machine):
+    # the settings key kept its camelCase spelling when the field became track_beam
+    framework = framework_with_machine
+    framework.settings["files"]["FODO"]["trackBeam"] = False
+    framework.load_settings(settings=framework.settings)
+    assert framework["FODO"].track_beam is False
+
+
 def test_change_lattice_code_is_saved(framework_with_machine, tmp_path):
     # #23: settings.def kept the .def's code after change_Lattice_Code
     framework = framework_with_machine

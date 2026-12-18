@@ -254,6 +254,51 @@ def test_a_beam_serves_the_old_names_of_what_it_forwards():
         with pytest.warns(FutureWarning, match=f"{old} was renamed to {new}"):
             value = getattr(beam, old)
         np.testing.assert_array_equal(value, getattr(beam, new))
+    # a renamed particle quantity must not shadow an analysis one of the same new name
+    assert beam.ex == beam.emittance.ex
+    with pytest.warns(FutureWarning):
+        assert np.ndim(beam.Cpx) == 0 and beam.Cpx == beam.centroids.mean_cpx
+
+
+def test_forwarded_aliases_resolve_to_their_own_object():
+    """Beam.__getattr__ takes the first group with the name, so a new name in an earlier group hijacks the alias."""
+    from simba._compat import _merged_aliases
+    from simba.modules import beams
+
+    order = list(beams.parameters)
+    for group, cls in beams._forwarded.items():
+        for old, new in _merged_aliases(cls).items():
+            owners = [g for g in order if new in beams.parameters[g]]
+            assert not owners or owners[0] == group, f"beam.{old} -> {new} is served by {owners[0]}, not {group}"
+
+
+def test_constructor_accepts_legacy_field_names():
+    from pydantic import BaseModel, ConfigDict
+
+    from simba._compat import DeprecatedMethodAliases
+
+    class Model(DeprecatedMethodAliases, BaseModel):
+        model_config = ConfigDict(extra="allow")  # without the rename the old name lands in the extras
+        _DEPRECATED_METHOD_ALIASES = {"trackBeam": "track_beam"}
+        track_beam: bool = True
+
+    with pytest.warns(FutureWarning, match=r"Model\(trackBeam=...\) was renamed to track_beam"):
+        model = Model(trackBeam=False)
+    assert model.track_beam is False
+    assert not model.model_extra
+    with pytest.raises(TypeError):
+        Model(trackBeam=False, track_beam=True)
+
+
+def test_legacy_import_keeps_the_real_spec():
+    """The import system stamps the legacy spec on the module; reload() would then run the no-op loader."""
+    import simba.framework
+
+    sys.modules.pop("simba.Framework", None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        importlib.import_module("simba.Framework")
+    assert simba.framework.__spec__.name == "simba.framework"
 
 
 class TestKeywordAliases:

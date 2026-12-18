@@ -160,7 +160,6 @@ class Framework(DeprecatedMethodAliases, BaseModel):
     output beams are converted to OpenPMD HDF5, and Twiss and beam summaries are written afterwards.
     """
     _DEPRECATED_METHOD_ALIASES = {
-        "_addLists": "_add_lists",
         "add_Generator": "add_generator",
         "change_Lattice_Code": "change_lattice_code",
         "commandObjects": "command_objects",
@@ -176,21 +175,17 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         "groupObjects": "group_objects",
         "latticeObjects": "lattice_objects",
         "loadElementErrors": "load_element_errors",
-        "loadParametersFile": "load_parameters_file",
         "loadSettings": "load_settings",
-        "load_Elements_File": "load_elements_file",
         "modifyElement": "modify_element",
         "modifyElementType": "modify_element_type",
         "modifyElements": "modify_elements",
         "modifyLattice": "modify_lattice",
         "modifyLattices": "modify_lattices",
-        "offsetElements": "offset_elements",
         "original_elementObjects": "original_element_objects",
         "postProcess": "post_process",
         "pushRunSettings": "push_run_settings",
         "read_Lattice": "read_lattice",
         "runSetup": "run_setup",
-        "saveParametersFile": "save_parameters_file",
         "setElementScan": "set_element_scan",
         "setElementType": "set_element_type",
         "setMasterLatticeLocation": "set_master_lattice_location",
@@ -1794,13 +1789,13 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         endfile: str or None
             Last lattice to track.
         preprocess: bool
-            Call :meth:`~simba.framework_objects.FrameworkLattice.preProcess` on each line.
+            Call :meth:`~simba.framework_objects.FrameworkLattice.pre_process` on each line.
         write: bool
             Write each lattice file.
         track: bool
             Track each lattice.
         postprocess: bool
-            Call :meth:`~simba.framework_objects.FrameworkLattice.postProcess` on each line.
+            Call :meth:`~simba.framework_objects.FrameworkLattice.post_process` on each line.
         save_summary: bool
             Save beam and Twiss summary files.
         frameworkDirec: bool
@@ -1939,7 +1934,7 @@ class Framework(DeprecatedMethodAliases, BaseModel):
         endfile: str | None = None,
     ) -> None:
         """
-        Post-process tracking files and convert them to HDF5; see :meth:`~simba.framework_objects.FrameworkLattice.postProcess`.
+        Post-process tracking files and convert them to HDF5; see :meth:`~simba.framework_objects.FrameworkLattice.post_process`.
 
         Parameters
         ----------
@@ -2094,7 +2089,9 @@ def _find_master_lattice(settings_file: str) -> str | None:
     """
     with open(settings_file) as stream:
         settings = yaml.safe_load(stream) or {}
-    original, element_list = settings.get("settingsFilename"), settings.get("element_list")
+    # settings_filename: written by pre-release builds of the PEP 8 rename
+    original = settings.get("settingsFilename") or settings.get("settings_filename")
+    element_list = settings.get("element_list")
     if not original or not isinstance(element_list, str) or os.path.isabs(element_list):
         return None
     path = os.path.dirname(os.path.abspath(original))

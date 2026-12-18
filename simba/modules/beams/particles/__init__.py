@@ -39,9 +39,10 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         "Bx": "bx",
         "By": "by",
         "Bz": "bz",
-        "Ex": "ex",
-        "Ey": "ey",
-        "Ez": "ez",
+        # not ex/ey: Beam forwards those to Emittance
+        "Ex": "energy_x",
+        "Ey": "energy_y",
+        "Ez": "energy_z",
         "Q": "q",
         "computeCorrelations": "compute_correlations",
         "performTransformation": "perform_transformation",
@@ -414,17 +415,17 @@ class Particles(DeprecatedMethodAliases, BaseModel):
         return UnitValue(np.hypot(self.particle_rest_energy_eV.val, self.cp.val), "eV")
 
     @property
-    def ex(self) -> UnitValue:
+    def energy_x(self) -> UnitValue:
         """sqrt(E0^2 + cpx^2) [eV]."""
         return UnitValue(np.sqrt(self.particle_rest_energy_eV**2 + self.cpx**2), "eV")
 
     @property
-    def ey(self) -> UnitValue:
+    def energy_y(self) -> UnitValue:
         """sqrt(E0^2 + cpy^2) [eV]."""
         return UnitValue(np.sqrt(self.particle_rest_energy_eV**2 + self.cpy**2), "eV")
 
     @property
-    def ez(self) -> UnitValue:
+    def energy_z(self) -> UnitValue:
         """sqrt(E0^2 + cpz^2) [eV]."""
         return UnitValue(np.sqrt(self.particle_rest_energy_eV**2 + self.cpz**2), "eV")
 

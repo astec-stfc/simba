@@ -18,6 +18,8 @@ import functools
 import warnings
 from typing import Callable, ClassVar
 
+from pydantic import model_validator
+
 __all__ = ["deprecated_aliases", "deprecated_kwargs", "DeprecatedMethodAliases", "SIMBA_RENAMES"]
 
 SIMBA_RENAMES: dict[str, dict[str, str]] = {}
@@ -146,6 +148,33 @@ class DeprecatedMethodAliases:
             stacklevel=3,
         )
         return current
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rename_legacy_fields(cls, data):
+        """
+        Accept old field names in the constructor: with ``extra="allow"`` they would become
+        extras, and reading them back through the alias would return the new field's default.
+        """
+        if not isinstance(data, dict):
+            return data
+        aliases = _merged_aliases(cls)
+        legacy = [k for k in data if aliases.get(k) in cls.model_fields]
+        if not legacy:
+            return data
+        data = dict(data)
+        for old in legacy:
+            new = aliases[old]
+            if new in data:
+                raise TypeError(f"{cls.__name__}() got both {old!r} and its new name {new!r}")
+            warnings.warn(
+                f"{cls.__name__}({old}=...) was renamed to {new} for PEP 8 compliance. "
+                f"The old name still works but will be removed in a future release.",
+                FutureWarning,
+                stacklevel=3,
+            )
+            data[new] = data.pop(old)
+        return data
 
     def __setattr__(self, name: str, value) -> None:
         # without this, setting a legacy name makes a new attribute (or pydantic extra) and changes nothing

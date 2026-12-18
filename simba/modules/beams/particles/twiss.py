@@ -12,14 +12,6 @@ from typing import Dict
 
 class Twiss(DeprecatedMethodAliases, BaseModel):
     """Twiss parameters of a particle distribution, from its second moments."""
-    _DEPRECATED_METHOD_ALIASES = {
-        "elegantData": "elegant_data",
-        "elegantTwiss": "elegant_twiss",
-        "read_GPT_twiss_files": "read_gpt_twiss_files",
-        "read_HDF5_twiss_file": "read_hdf5_twiss_file",
-        "save_HDF5_twiss_file": "save_hdf5_twiss_file",
-        "set_E0": "set_e0",
-    }
 
     model_config = ConfigDict(
         extra="allow",

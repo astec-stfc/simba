@@ -15,10 +15,11 @@ class Centroids(DeprecatedMethodAliases, BaseModel):
         "CEn": "c_en",
         "Ccp": "ccp",
         "Cgamma": "cgamma",
-        "Cp": "cp",
-        "Cpx": "cpx",
-        "Cpy": "cpy",
-        "Cpz": "cpz",
+        # cp/cpx/... are the particle momenta on Beam, so the means are mean_*
+        "Cp": "mean_cp",
+        "Cpx": "mean_cpx",
+        "Cpy": "mean_cpy",
+        "Cpz": "mean_cpz",
         "Ct": "ct",
         "Cx": "cx",
         "Cxp": "cxp",
@@ -70,19 +71,19 @@ class Centroids(DeprecatedMethodAliases, BaseModel):
     @property
     def mean_cpx(self) -> UnitValue:
         """Mean horizontal momentum in eV/c."""
-        return self.cpx
+        return np.mean(self.beam.cpx)
 
     @computed_field
     @property
     def mean_cpy(self) -> UnitValue:
         """Mean vertical momentum in eV/c."""
-        return self.cpy
+        return np.mean(self.beam.cpy)
 
     @computed_field
     @property
     def mean_cpz(self) -> UnitValue:
         """Mean longitudinal momentum in eV/c."""
-        return self.cpz
+        return np.mean(self.beam.cpz)
 
     @computed_field
     @property
@@ -143,30 +144,6 @@ class Centroids(DeprecatedMethodAliases, BaseModel):
     def ct(self) -> UnitValue:
         """Mean t in s."""
         return np.mean(self.beam.t)
-
-    @computed_field
-    @property
-    def cp(self) -> UnitValue:
-        """Mean total momentum in eV/c."""
-        return np.mean(self.beam.cp)
-
-    @computed_field
-    @property
-    def cpx(self) -> UnitValue:
-        """Mean horizontal momentum in eV/c."""
-        return np.mean(self.beam.cpx)
-
-    @computed_field
-    @property
-    def cpy(self) -> UnitValue:
-        """Mean vertical momentum in eV/c."""
-        return np.mean(self.beam.cpy)
-
-    @computed_field
-    @property
-    def cpz(self) -> UnitValue:
-        """Mean longitudinal momentum in eV/c."""
-        return np.mean(self.beam.cpz)
 
     @computed_field
     @property

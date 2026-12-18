@@ -110,6 +110,7 @@ with open(
 class RunSetup(DeprecatedMethodAliases):
     """Settings for multi-run simulations such as error studies or parameter scans."""
     _DEPRECATED_METHOD_ALIASES = {
+        "elementErrors": "element_errors",
         "loadElementErrors": "load_element_errors",
         "setElementScan": "set_element_scan",
         "setNRuns": "set_n_runs",
@@ -4121,18 +4122,12 @@ class FrameworkLattice(DeprecatedMethodAliases, BaseModel):
 
 class GlobalError(FrameworkObject):
     """A global error element."""
-    _DEPRECATED_METHOD_ALIASES = {
-        "_write_ASTRA": "_write_astra",
-        "_write_GPT": "_write_gpt",
-        "add_Error": "add_error",
-    }
 
 class FrameworkCommand(FrameworkObject):
     """A command written into a simulation code's setup file."""
     _DEPRECATED_METHOD_ALIASES = {
         "write_Elegant": "write_elegant",
         "write_Genesis": "write_genesis",
-        "write_MAD8": "write_mad8",
     }
 
     def model_post_init(self, __context):

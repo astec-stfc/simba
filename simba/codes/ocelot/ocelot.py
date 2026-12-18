@@ -282,14 +282,15 @@ class OcelotLattice(FrameworkLattice):
             if "OCELOTsettings" in list(self.settings["global"].keys())
             else oceglobal
         )
-        cls = self.__class__
-        for f in cls.model_fields:
-            if f in list(self.oceglobal.keys()):
-                setattr(self, f, self.oceglobal[f])
+        # the settings key trackBeam sets the field track_beam
+        fields = {f: f for f in type(self).model_fields} | {"trackBeam": "track_beam"}
+        for f, attr in fields.items():
+            if f in self.oceglobal:
+                setattr(self, attr, self.oceglobal[f])
             elif f in self.file_block:
-                setattr(self, f, self.file_block[f])
+                setattr(self, attr, self.file_block[f])
             elif f in oceglobal:
-                setattr(self, f, oceglobal[f])
+                setattr(self, attr, oceglobal[f])
         self.particle_definition = self.input_particle_definition
         self.grids = GetGrids()
 

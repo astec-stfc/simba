@@ -173,10 +173,14 @@ class _LegacyLoader(importlib.abc.Loader):
             FutureWarning,
             stacklevel=2,
         )
-        return importlib.import_module(self.current)
+        module = importlib.import_module(self.current)
+        # the import system overwrites __spec__ with the legacy one; reload() would then no-op
+        self._real_spec = module.__spec__
+        return module
 
     def exec_module(self, module) -> None:
-        """No-op: the returned module was already executed under its real name."""
+        """The module was already executed under its real name; only undo the spec swap."""
+        module.__spec__ = self._real_spec
 
 
 class _LegacyFinder(importlib.abc.MetaPathFinder):

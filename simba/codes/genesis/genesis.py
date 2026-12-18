@@ -213,13 +213,14 @@ class GenesisLattice(FrameworkLattice):
 
     def model_post_init(self, __context):
         super().model_post_init(__context)
-        cls = self.__class__
-        for f in cls.model_fields:
+        # the settings key trackBeam sets the field track_beam
+        fields = {f: f for f in type(self).model_fields} | {"trackBeam": "track_beam"}
+        for f, attr in fields.items():
             if "fel" in self.file_block:
                 if f in self.file_block["fel"]:
-                    setattr(self, f, self.file_block["fel"][f])
+                    setattr(self, attr, self.file_block["fel"][f])
             elif f in self.file_block:
-                setattr(self, f, self.file_block[f])
+                setattr(self, attr, self.file_block[f])
         self.particle_definition = self.input_particle_definition
 
     def write_elements(self) -> str:

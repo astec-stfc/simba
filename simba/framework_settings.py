@@ -36,6 +36,15 @@ class FrameworkSettings(DeprecatedMethodAliases, Munch):
         if filename and os.path.exists(filename) and not new:
             self.load_settings(filename)
 
+    @property
+    def settings_filename(self):
+        return self.get("settingsFilename")
+
+    @settings_filename.setter
+    def settings_filename(self, value):
+        # a Munch saves attributes as keys; saved .def files and released SIMBA read settingsFilename
+        self["settingsFilename"] = value
+
     def load_settings(self, filename):
         self.settings_filename = filename
         with open(filename) as stream:
